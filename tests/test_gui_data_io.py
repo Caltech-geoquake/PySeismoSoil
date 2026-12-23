@@ -69,6 +69,37 @@ def test_load_matrix__no_numbers(tmp_path: pathlib.Path) -> None:
         io.load_matrix(path)
 
 
+def test_load_matrix__byte_order_mark(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / 'data.txt'
+    path.write_text('5 200\n10 300\n', encoding='utf-8-sig')
+    assert np.allclose(io.load_matrix(path), [[5, 200], [10, 300]])
+
+
+def test_load_matrix__comments(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / 'data.txt'
+    path.write_text('# 5 layers\n5 200 # clay\n10 300 % sand\n')
+    assert np.allclose(io.load_matrix(path), [[5, 200], [10, 300]])
+
+
+@pytest.mark.parametrize(
+    ('text', 'line'),
+    [
+        ('5 200\n10 3OO\n20 400\n', 2),
+        ('5 200 clay\n10 300 sand\n', 1),
+        ('h Vs\n1O 200\n10 300\n', 2),
+        ('5 200\n10 1.5D+02\n', 2),
+        ('5 200\n10 300\nend of data\n', 3),
+    ],
+)
+def test_load_matrix__invalid_rows_are_not_skipped(
+        tmp_path: pathlib.Path, text: str, line: int
+) -> None:
+    path = tmp_path / 'data.txt'
+    path.write_text(text)
+    with pytest.raises(io.InputError, match=f'Line {line} of data.txt'):
+        io.load_matrix(path)
+
+
 def test_save_matrix(tmp_path: pathlib.Path) -> None:
     path = tmp_path / 'out.txt'
     io.save_matrix(path, np.array([[1.23456789, 2], [3, 4]]), precision=4)
@@ -87,6 +118,7 @@ def test_check_data__valid_sample_files() -> None:
     ('data', 'kind', 'message'),
     [
         (np.ones((3, 4)), 'vs_profile', 'number of columns'),
+        (np.ones((1, 5)), 'vs_profile', 'number of rows'),
         (
             np.array([[2, 100, 2, 1800, 1], [0, 300, 0.02, 2000, 0]]),
             'vs_profile',

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 from typing import Literal
 
 import numpy as np
@@ -20,6 +21,7 @@ NUM_THICKNESS_VS_COLUMNS = 2
 NUM_CURVE_COLUMNS_PER_MATERIAL = 4
 NUM_MKZ_PARAM_ROWS = 4
 NUM_HH_PARAM_ROWS = 9
+MIN_PROFILE_ROWS = 2  # at least one soil layer, and the rock halfspace
 
 # Precision (significant digits) of the output files, as in MATLAB SeismoSoil
 PRECISION = 6
@@ -52,8 +54,10 @@ def load_matrix(path: str | pathlib.Path) -> np.ndarray:
     """
     Load a numeric data file (like MATLAB's ``importdata()``).
 
-    The numbers can be separated by spaces, tabs, or commas. Lines that are not
-    numeric (e.g., header lines) are skipped.
+    The numbers can be separated by spaces, tabs, or commas. Header lines
+    (i.e., lines of text before the data) and comments (after "#" or "%") are
+    skipped. Any other text is an error, because skipping a line in the middle
+    of the data would silently remove (for example) a soil layer.
 
     Parameters
     ----------
@@ -68,22 +72,30 @@ def load_matrix(path: str | pathlib.Path) -> np.ndarray:
     Raises
     ------
     InputError
-        When the file does not contain any numbers
+        When the file does not contain any numbers, or when a line of the data
+        is not numeric
     """
-    text = pathlib.Path(path).read_text(encoding='utf-8', errors='replace')
+    name = pathlib.Path(path).name
+    # "utf-8-sig" removes the byte order mark that some programs (e.g.,
+    # Notepad and Excel) add. Otherwise it is a part of the first number.
+    text = pathlib.Path(path).read_text(encoding='utf-8-sig', errors='replace')
     rows: list[list[float]] = []
-    for line in text.splitlines():
-        tokens = line.replace(',', ' ').split()
+    for i, line in enumerate(text.splitlines()):
+        tokens = re.split(r'[#%]', line)[0].replace(',', ' ').split()
         if not tokens:
             continue
 
         try:
             rows.append([float(tok) for tok in tokens])
-        except ValueError:
-            continue  # a header line, or a line with text
+        except ValueError as err:
+            n_numbers = len(_parse_floats(' '.join(tokens)))
+            if rows or n_numbers >= len(tokens) / 2:  # not a header line
+                raise InputError(
+                    f'Line {i + 1} of {name} is not numeric: "{line.strip()}"'
+                ) from err
 
     if not rows:
-        raise InputError(f'No numeric data in {pathlib.Path(path).name}.')
+        raise InputError(f'No numeric data in {name}.')
 
     n_col = max(len(row) for row in rows)
     data = np.full((len(rows), n_col), np.nan)
@@ -376,6 +388,12 @@ def _check_vs_profile(data: np.ndarray) -> str | None:
     """Check a Vs profile with 5 columns; return the error message."""
     if data.shape[1] != NUM_PROFILE_COLUMNS:
         return 'Data has incorrect number of columns. (Should be 5.)'
+
+    if data.shape[0] < MIN_PROFILE_ROWS:
+        return (
+            'Data has incorrect number of rows. (Should be at least 2: the '
+            'last row is the rock halfspace.)'
+        )
 
     if np.any(data[:-1, 0] <= 0):
         return (
