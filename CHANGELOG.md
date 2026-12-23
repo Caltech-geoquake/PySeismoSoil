@@ -21,11 +21,10 @@
     notebook `Demo_02_Vs_Profile.ipynb` now does) (#95)
   - `Vs_Profile(add_halfspace=True)` now gives a new material number (the
     largest one plus 1, as `Vs_Profile.truncate()` does) to the old last layer
-    when it has material number 0, because it is no longer the last layer. A
-    simulation with such a profile needs G/Gmax and damping curves (or
-    parameters) for this material number too. (Before, an equivalent-linear
-    simulation silently used the curves of the last material for this layer)
-    (#106)
+    when it has material number 0, because it is no longer the last layer. An
+    equivalent-linear or nonlinear simulation with such a profile needs G/Gmax
+    and damping curves (or parameters) for this material number too. (Before,
+    every simulation with such a profile raised a `ValueError`) (#106)
   - `Ground_Motion()` now raises a `ValueError` when `unit` is a velocity unit
     ('m/s', 'cm/s') and `motion_type` is not 'veloc', or an acceleration unit
     ('m/s/s', 'cm/s/s', 'gal', 'g') and `motion_type` is not 'accel'. The units
