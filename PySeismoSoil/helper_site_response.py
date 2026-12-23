@@ -2652,14 +2652,8 @@ def fit_all_damping_curves(
         for curve in curves_list:
             params.append(_fit_single_layer_loop((curve, other_params[0])))
 
-    if show_fig or save_fig:
-        fig = _plot_all_damping_curve_fits(curves_list, params, func_stress)
-        if save_fig:
-            fig.savefig(fig_filename, dpi=dpi)
-
-        if not show_fig:
-            plt.close(fig)  # only created to be saved; don't show it
-
+    # Save the parameters before the figure, so that they are not lost if the
+    # figure cannot be saved (e.g., its folder does not exist)
     if save_txt:
         data_for_file = [func_serialize(param) for param in params]
 
@@ -2670,6 +2664,14 @@ def fit_all_damping_curves(
             fmt=hlp.PARAM_FILE_PRECISION,
             delimiter=sep,
         )
+
+    if show_fig or save_fig:
+        fig = _plot_all_damping_curve_fits(curves_list, params, func_stress)
+        if save_fig:
+            fig.savefig(fig_filename, dpi=dpi)
+
+        if not show_fig:
+            plt.close(fig)  # only created to be saved; don't show it
 
     return params
 

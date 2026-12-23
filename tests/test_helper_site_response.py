@@ -546,6 +546,28 @@ def test_fit_all_damping_curves__save_fig(
     assert len(plt.get_fignums()) == n_open_figs + n_new_figs
 
 
+def test_fit_all_damping_curves__params_saved_if_fig_cannot_be_saved(
+        tmp_path: Path,
+) -> None:
+    curve = np.genfromtxt(f_dir / 'curve_FKSH14.txt')[:, 2:4]
+    txt_filename = tmp_path / 'HH_x.txt'
+    with pytest.raises(FileNotFoundError):
+        sr.fit_all_damping_curves(
+            [curve],
+            hh.fit_HH_x_single_layer,
+            hh.tau_HH,
+            pop_size=1,
+            n_gen=1,
+            save_fig=True,
+            fig_filename=str(tmp_path / 'no_such_folder' / 'fit.png'),
+            save_txt=True,
+            txt_filename=str(txt_filename),
+            func_serialize=hh.serialize_params_to_array,
+        )
+
+    assert np.genfromtxt(txt_filename).shape == (9,)  # HH: 9 parameters
+
+
 def test_fit_all_damping_curves__parallel_closes_pool(
         created_pools: list[multiprocessing.pool.Pool],
 ) -> None:
