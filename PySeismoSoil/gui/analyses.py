@@ -487,6 +487,7 @@ def _run_time_domain(
     """Run a linear or nonlinear analysis in the time domain."""
     method = METHODS[job.method]
     profile = job.profile_in_SI()
+    material = profile[:, 4].copy()
     tau_max = None
     if method.model == 'EPP':
         # The shear strength is defined for every soil layer, so every layer
@@ -507,6 +508,10 @@ def _run_time_domain(
         progress_callback=progress_callback,
     )
     layer_depth, node_depth, out_a, out_v, out_d, out_gamma, out_tau = results
+    if method.model == 'EPP':  # save the original material numbers
+        layer = new_profile[:-1, 4].astype(int) - 1
+        new_profile[:-1, 4] = material[layer]
+
     t = accel_in[:, 0]
     accel_surface = np.column_stack((t, out_a[:, 0]))
     max_avd = np.column_stack((

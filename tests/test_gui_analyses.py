@@ -3,6 +3,7 @@ import pathlib
 import numpy as np
 import pytest
 
+from PySeismoSoil import helper_site_response as sr
 from PySeismoSoil.gui import analyses as an
 from PySeismoSoil.gui import data_io as io
 
@@ -120,6 +121,20 @@ def test_run_motion(method: str, tmp_path: pathlib.Path) -> None:
     assert np.isclose(
         np.max(np.abs(surface[:, 1])), np.max(np.abs(ref[:, 1])), rtol=0.25
     )
+
+
+def test_run_motion__epp_keeps_material_numbers(
+        tmp_path: pathlib.Path,
+) -> None:
+    # The shear strength is defined for every layer (not for every material),
+    # but the saved profile has the material numbers of the input profile
+    job = _job('nl_epp', tmp_path)
+    job.vs_profile[:-1, 4] = [1, 1, 2, 3, 3]
+    motion = io.load_matrix(f_dir / MOTION_NAME)[:100]
+    an.run_motion(job, motion, 'a.txt')
+    saved = io.load_matrix(tmp_path / 'a' / 'a_re-discretized_profile.txt')
+    expected = sr.stratify(job.vs_profile)
+    assert np.allclose(saved, expected, rtol=1e-5)
 
 
 def test_run_motion__units_and_motion_types(tmp_path: pathlib.Path) -> None:
