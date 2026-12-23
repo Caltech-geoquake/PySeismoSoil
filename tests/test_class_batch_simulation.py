@@ -9,7 +9,10 @@ from test_class_simulation import KERNEL_ERROR, fail_next_kernel_run
 from PySeismoSoil.class_batch_simulation import Batch_Simulation
 from PySeismoSoil.class_curves import Multiple_GGmax_Damping_Curves
 from PySeismoSoil.class_ground_motion import Ground_Motion
-from PySeismoSoil.class_parameters import HH_Param_Multi_Layer
+from PySeismoSoil.class_parameters import (
+    HH_Param_Multi_Layer,
+    MKZ_Param_Multi_Layer,
+)
 from PySeismoSoil.class_simulation import (
     Equiv_Linear_Simulation,
     Linear_Simulation,
@@ -201,3 +204,36 @@ def test_nonlinear__catch_errors_catches_a_kernel_failure(
     assert sim_results[1] is not None
     assert Path.cwd() == tmp_path
     assert sorted(p.name for p in (tmp_path / 'batch').iterdir()) == ['0', '1']
+
+
+def test_nonlinear__catch_errors_in_parallel_with_show_fig(
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('MPLBACKEND', 'Agg')  # for the child processes
+    accel_data = np.genfromtxt(f_dir / 'sample_accel.txt')
+    gm = Ground_Motion(accel_data[::50], unit='gal')  # for faster testing
+    prof = Vs_Profile(str(f_dir / 'profile_FKSH14.txt'))
+    hh_g = HH_Param_Multi_Layer(str(f_dir / 'HH_G_FKSH14.txt'))
+    hh_x = HH_Param_Multi_Layer(str(f_dir / 'HH_X_FKSH14.txt'))
+    good_sim = Nonlinear_Simulation(prof, gm, G_param=hh_g, xi_param=hh_x)
+    bad_sim = Nonlinear_Simulation(prof, gm, G_param=hh_g, xi_param=hh_x)
+
+    # The kernel itself fails with MKZ parameters (which `__init__()` rejects)
+    bad_sim.G_param = MKZ_Param_Multi_Layer([
+        {'gamma_ref': 0.0005 * (j + 1), 's': 0.9, 'beta': 1.2, 'Gmax': 1.0}
+        for j in range(5)
+    ])
+
+    # The figures are made after all the simulations. A failed simulation has
+    # no figures, and does not keep the other results from being returned.
+    sim_results = Batch_Simulation([bad_sim, good_sim]).run(
+        parallel=True,
+        n_cores=2,
+        base_output_dir=str(tmp_path),
+        catch_errors=True,
+        options={'show_fig': True, 'save_fig': True, 'verbose': False},
+    )
+    assert sim_results[0] is None
+    assert sim_results[1] is not None
+    assert len(list((tmp_path / '1').glob('*.png'))) == 2

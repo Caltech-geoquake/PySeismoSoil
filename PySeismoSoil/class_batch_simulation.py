@@ -200,7 +200,10 @@ class Batch_Simulation:
             # Because no figures can be plotted in the parallel pool:
             if options.get('show_fig', False):
                 for sim_result in sim_results:
-                    sim_result.plot(save_fig=options.get('save_fig', False))
+                    if sim_result is not None:  # `None`: a caught error
+                        sim_result.plot(
+                            save_fig=options.get('save_fig', False)
+                        )
 
         return sim_results
 

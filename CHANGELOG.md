@@ -71,6 +71,9 @@
   - `Batch_Simulation.run()` adding an `output_dir` (or `sim_dir`) key to the
     caller's `options` dict (with `parallel=False`), so that using the dict
     again for a nonlinear batch raised a `TypeError` (#101)
+  - `Batch_Simulation.run()` raising an `AttributeError` (and returning no
+    results) with `parallel=True`, `catch_errors=True` and `show_fig` when a
+    simulation failed (#124)
   - `Simulation_Results.plot(save_fig=True, output_dir=...)` saving the
     max-profiles figure to the `output_dir` of the object instead of the given
     `output_dir` (and failing when that directory did not exist) (#61)
