@@ -25,6 +25,7 @@ from PySeismoSoil.gui.widgets import (
     BackgroundTask,
     Console,
     FigureWindow,
+    button,
 )
 from PySeismoSoil.gui.windows.analysis import AnalysisPanel
 
@@ -218,6 +219,57 @@ def test_analysis_parallel_runs(qtbot: QtBot, tmp_path: pathlib.Path) -> None:
     # The same motion gives the same results in every thread
     assert np.allclose(results[0], results[1])
     assert np.allclose(results[0], results[2])
+
+
+def test_analysis_window_is_disabled_while_running(
+        gui: Dialogs, qtbot: QtBot, tmp_path: pathlib.Path
+) -> None:
+    window = navigation.open_window('analysis_nl_hh')
+    _setup_hh(window, tmp_path)
+    task = window.start()
+    assert not window.isEnabled()  # so the user cannot start it twice
+    assert task.dialog.isEnabled()
+    task.dialog.canceled.emit()  # the "Cancel" button
+    _wait(qtbot, task)
+    assert window.isEnabled()
+    assert 'Simulation finished' not in gui.text()
+
+
+def test_close_window_while_running(
+        gui: Dialogs, qtbot: QtBot, tmp_path: pathlib.Path
+) -> None:
+    window = navigation.open_window('analysis_nl_hh')
+    _setup_hh(window, tmp_path)
+    task = window.start()
+    gui.answer = QMessageBox.StandardButton.No
+    assert not window.close()
+    assert 'still running' in gui.text()
+    assert not task.done
+    gui.answer = QMessageBox.StandardButton.Yes
+    assert window.close()
+    qtbot.waitUntil(lambda: task.done, timeout=60_000)
+    assert BackgroundTask.running() == []
+    assert 'Simulation finished' not in gui.text()
+
+
+@pytest.mark.usefixtures('gui')
+def test_stop_all_tasks(tmp_path: pathlib.Path) -> None:
+    window = navigation.open_window('analysis_nl_hh')
+    _setup_hh(window, tmp_path)
+    task = window.start()
+    BackgroundTask.stop_all()  # when the application quits
+    assert BackgroundTask.running() == []
+    assert not task._thread.isRunning()
+
+
+def test_unexpected_exception_is_shown(
+        gui: Dialogs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, 'excepthook', gui_app.ExceptionHook())
+    button('Fail', lambda: int('a')).click()
+    assert gui.messages == [
+        "ValueError: invalid literal for int() with base 10: 'a'"
+    ]
 
 
 def test_analysis_incomplete_steps(gui: Dialogs) -> None:
