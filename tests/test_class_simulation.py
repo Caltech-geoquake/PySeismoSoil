@@ -219,6 +219,57 @@ def test_nonlinear_run__kernel_stderr_is_shown_after_success(
     assert note in capfd.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ('python_stdout', 'expected_kernel_stdout'),
+    [
+        pytest.param(object(), None, id='console'),
+        pytest.param(
+            None, class_simulation.subprocess.DEVNULL, id='no_console'
+        ),
+    ],
+)
+def test_nonlinear_run__kernel_stdout_on_Windows(
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        python_stdout: object | None,
+        expected_kernel_stdout: int | None,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    accel_data = np.genfromtxt(f_dir / 'sample_accel.txt')
+    input_motion = Ground_Motion(accel_data[::50], unit='gal')
+    soil_profile = Vs_Profile(str(f_dir / 'profile_FKSH14.txt'))
+    sim = Nonlinear_Simulation(
+        soil_profile,
+        input_motion,
+        G_param=HH_Param_Multi_Layer(str(f_dir / 'HH_G_FKSH14.txt')),
+        xi_param=HH_Param_Multi_Layer(str(f_dir / 'HH_X_FKSH14.txt')),
+    )
+    kernel_stdout = []
+
+    def record_kernel_stdout(
+            args: str,
+            *,
+            stdout: int | None = None,
+            **_kwargs: object,
+    ) -> object:
+        kernel_stdout.append(stdout)
+        return class_simulation.subprocess.CompletedProcess(
+            args, 24, stderr=KERNEL_ERROR.encode()
+        )
+
+    monkeypatch.setattr(class_simulation.hlp, 'detect_OS', lambda: 'Windows')
+    monkeypatch.setattr(class_simulation.sys, '__stdout__', python_stdout)
+    monkeypatch.setattr(
+        class_simulation.subprocess, 'run', record_kernel_stdout
+    )
+    with pytest.raises(ValueError, match=r'\(NLHH\.exe\) failed'):
+        sim.run(sim_dir='nonlinear_sim', verbose=False)
+
+    # The kernel shows its progress in the console. If there is no console,
+    # it must not inherit stdout: it would fail when it writes to it.
+    assert kernel_stdout == [expected_kernel_stdout]
+
+
 def test_nonlinear_init() -> None:
     input_motion = Ground_Motion(str(f_dir / 'sample_accel.txt'), unit='m')
     soil_profile = Vs_Profile(str(f_dir / 'profile_FKSH14.txt'))

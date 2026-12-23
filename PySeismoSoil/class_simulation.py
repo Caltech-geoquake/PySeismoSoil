@@ -711,8 +711,14 @@ class Nonlinear_Simulation(Simulation):
         os.chdir(sim_dir)
         try:
             if hlp.detect_OS() == 'Windows':
+                # Without a console (such as in IDLE, or with `pythonw.exe`),
+                # there is no stdout to inherit. As stderr is redirected,
+                # `subprocess` would then give the kernel a closed pipe as its
+                # stdout, and the kernel fails when it cannot write to stdout.
+                no_console = sys.__stdout__ is None
                 kernel = subprocess.run(
                     'NLHH.exe',  # noqa: S607
+                    stdout=subprocess.DEVNULL if no_console else None,
                     stderr=subprocess.PIPE,
                     check=False,
                 )
@@ -759,7 +765,8 @@ class Nonlinear_Simulation(Simulation):
             # (such as a note from the Fortran runtime), unless its stdout is
             # captured too (on Linux when not `verbose`)
             if kernel.stderr and kernel.stdout is None:
-                sys.stderr.write(kernel.stderr.decode(errors='replace'))
+                kernel_note = kernel.stderr.decode(errors='replace')
+                print(kernel_note, end='', file=sys.stderr)
 
             if verbose:
                 print('Simulation finished. Now post processing.')
