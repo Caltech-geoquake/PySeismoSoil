@@ -7,6 +7,7 @@ import sys
 
 import numpy as np
 import pytest
+from PIL import Image
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 # Skip these tests if PySide6 (or a system library that it needs) is missing
@@ -29,6 +30,7 @@ from PySeismoSoil.gui.widgets import (
     button,
 )
 from PySeismoSoil.gui.windows.analysis import AnalysisPanel
+from PySeismoSoil.gui.windows.post_processing import frame_schedule
 
 f_dir = pathlib.Path(__file__).parent / 'files'
 TIMEOUT_MS = 300_000
@@ -713,9 +715,39 @@ def test_post_processing(
     movie = window.view_movie(save=True)
     assert movie is not None
     _wait_all(qtbot)
-    assert (tmp_path / 'quake' / 'quake.gif').exists()
+    with Image.open(tmp_path / 'quake' / 'quake.gif') as gif:
+        n_frames = gif.n_frames
+        delay_ms = gif.info['duration']
+
+    assert delay_ms == 20
+    # The record is 3 sec long, and the movie is 10 times faster
+    assert np.isclose(n_frames * delay_ms / 1000, 0.3)
     window.speed.setText('-1')
     assert window.view_movie(save=False) is None
+
+
+@pytest.mark.parametrize('ext', ['.txt', '.csv'])
+def test_post_processing__results_of_any_text_file(
+        gui: Dialogs, tmp_path: pathlib.Path, ext: str
+) -> None:
+    # The results have the same file extension as the input motion
+    (tmp_path / 'a_accelerations.png').touch()
+    save_matrix(tmp_path / f'a_time_history_strain{ext}', np.eye(3))
+    save_matrix(tmp_path / f'a_time_history_stress{ext}', np.eye(3))
+    save_matrix(tmp_path / f'a_re-discretized_profile{ext}', np.ones((4, 5)))
+    window = navigation.open_window('post_processing')
+    window.set_results_dir(tmp_path)
+    assert len(window.plot_loops(save=False)) == 1
+    assert not gui.messages
+
+
+@pytest.mark.parametrize('dt', [0.005, 0.01, 0.02, 0.03, 0.05])
+@pytest.mark.parametrize('speed', [1, 20])
+def test_frame_schedule(dt: float, speed: int) -> None:
+    step, delay_ms = frame_schedule(dt, speed)
+    assert delay_ms >= 20  # a shorter delay is shown as 100 ms
+    assert delay_ms % 10 == 0
+    assert np.isclose(step * dt / (delay_ms / 1000), speed)
 
 
 # ----------------------------------------------------------------------------
