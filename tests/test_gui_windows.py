@@ -531,6 +531,55 @@ def test_vs_profile_generator(gui: Dialogs, tmp_path: pathlib.Path) -> None:
     assert np.isclose(window.profile()[0, 3], 18.0 * 1000 / 9.81)
 
 
+@pytest.mark.usefixtures('gui')
+def test_vs_profile_generator__typing_the_number_of_layers(
+        qtbot: QtBot,
+) -> None:
+    window = navigation.open_window('vs_profile_generator')
+    for row in range(5):
+        window.set_cell(row, 0, 10 + row)
+
+    window.n_layers.selectAll()
+    qtbot.keyClicks(window.n_layers, '12')  # not first 1 row, then 12 rows
+    qtbot.keyClick(window.n_layers, Qt.Key.Key_Return)
+    assert window.soil_table.rowCount() == 12
+    assert window.soil_table.item(4, 0).text() == '14'
+
+
+def test_vs_profile_generator__blank_cells(
+        gui: Dialogs, tmp_path: pathlib.Path
+) -> None:
+    window = navigation.open_window('vs_profile_generator')
+    window.n_layers.setValue(1)
+    for col, value in enumerate((5, 200, 2, 1800)):
+        window.set_cell(0, col, value)
+        if col > 0:
+            window.set_cell(0, col, value, rock=True)
+
+    path = tmp_path / 'profile.txt'
+    gui.save_name = str(path)
+    window._save()  # the material numbers are optional
+    assert path.exists()
+    assert not gui.messages
+    path.unlink()
+    window.soil_table.setItem(0, 1, None)  # no Vs
+    gui.answer = QMessageBox.StandardButton.No
+    window._save()
+    assert 'Save it anyway?' in gui.text()
+    assert not path.exists()
+
+
+@pytest.mark.parametrize('text', ['abc', '-5', 'nan', 'inf'])
+def test_modulus_damping__invalid_PI(
+        gui: Dialogs, tmp_path: pathlib.Path, text: str
+) -> None:
+    window = navigation.open_window('modulus_damping')
+    window.load_profile(_copy('profile_FKSH14.txt', tmp_path))
+    window.PI_edit.setText(text)
+    assert window.calculate_curves() is None
+    assert 'Plasticity index should be' in gui.text()
+
+
 def test_modulus_damping_and_fitting(
         gui: Dialogs, qtbot: QtBot, tmp_path: pathlib.Path
 ) -> None:
@@ -578,6 +627,44 @@ def test_hh_g_fit(gui: Dialogs, qtbot: QtBot, tmp_path: pathlib.Path) -> None:
     window.source.set_index(1)  # from a "curve" file
     assert window.calculate() is None
     assert 'choose a "curve" file' in gui.text()
+    window.source.set_index(0)
+    window.strength_source.set_index(1)  # from a "Tau_max" file
+    window.tau_max = np.ones(7)  # of another profile
+    assert window.calculate() is None
+    assert 'Number of layers in tau_max' in gui.text()
+
+
+@pytest.mark.usefixtures('gui')
+def test_hh_g_fit__show_figures_without_saving(
+        qtbot: QtBot, tmp_path: pathlib.Path
+) -> None:
+    window = navigation.open_window('hh_g_fit')
+    window.load_profile(_copy('profile_FKSH14.txt', tmp_path))
+    window.save_fig.setChecked(False)
+    window.show_fig.setChecked(True)
+    n_figs = len(FigureWindow.open_windows())
+    _wait(qtbot, window.calculate())
+    assert len(FigureWindow.open_windows()) == n_figs + 5  # 5 layers
+    assert not list(tmp_path.rglob('*.png'))
+
+
+def test_hh_g_fit__cancel(
+        gui: Dialogs,
+        qtbot: QtBot,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+) -> None:
+    def fit(*_: object, **__: object) -> np.ndarray:
+        # The user clicks "Cancel" during the calculation
+        BackgroundTask.running()[0]._worker.context.cancel()
+        return np.ones((9, 5))
+
+    monkeypatch.setattr(an, 'fit_HH_G', fit)
+    window = navigation.open_window('hh_g_fit')
+    window.load_profile(_copy('profile_FKSH14.txt', tmp_path))
+    _wait(qtbot, window.calculate())
+    assert not list(tmp_path.glob('HH_G*.txt'))
+    assert 'saved as' not in gui.text()
 
 
 @pytest.mark.usefixtures('gui')

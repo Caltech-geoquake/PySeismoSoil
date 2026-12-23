@@ -494,6 +494,29 @@ def check_consistency(
             )
 
 
+def check_tau_max(vs_profile: np.ndarray, tau_max: np.ndarray) -> None:
+    """
+    Check that there is a shear strength for every soil layer.
+
+    Parameters
+    ----------
+    vs_profile : np.ndarray
+        The Vs profile (the last row is the bedrock).
+    tau_max : np.ndarray
+        The shear strength of every soil layer. The last value (of the bedrock)
+        is optional.
+
+    Raises
+    ------
+    InputError
+        When the number of values does not match the number of layers
+    """
+    if np.size(tau_max) not in {len(vs_profile) - 1, len(vs_profile)}:
+        raise InputError(
+            'Number of layers in tau_max and in vs_profile should match.'
+        )
+
+
 def format_duration(seconds: float) -> str:
     """
     Format a duration (like ``sec2datetime()`` of MATLAB SeismoSoil).

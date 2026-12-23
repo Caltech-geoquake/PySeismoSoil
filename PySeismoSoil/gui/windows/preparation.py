@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -28,6 +29,7 @@ from PySeismoSoil.gui.data_io import (
     G_ACCEL,
     InputError,
     check_data,
+    check_tau_max,
     load_matrix,
     save_matrix,
     site_code_from_filename,
@@ -39,6 +41,7 @@ from PySeismoSoil.gui.widgets import (
     BackgroundTask,
     RadioGroup,
     TaskContext,
+    ask,
     button,
     get_open_file,
     get_save_file,
@@ -159,6 +162,9 @@ class VsProfileGeneratorPanel(Panel):
         )
         self.n_layers = QSpinBox()
         self.n_layers.setRange(1, 10000)
+        # Resize the table only when the user finishes typing. Otherwise typing
+        # "12" would first resize it to 1 row, which deletes the other rows.
+        self.n_layers.setKeyboardTracking(False)
         self.n_layers.setValue(5)
         self.n_layers.valueChanged.connect(self._resize_table)
         row.addWidget(self.n_layers)
@@ -318,6 +324,15 @@ class VsProfileGeneratorPanel(Panel):
         except InputError as err:
             warn(self, str(err), 'Error...')
             return
+
+        to_check = profile.copy()
+        to_check[:-1, -1] = 1  # the material numbers are optional
+        try:
+            check_data(to_check, 'vs_profile', 'The Vs profile')
+        except InputError as err:
+            question = f'{err}\n\nBlank cells are saved as 0. Save it anyway?'
+            if not ask(self, question, default_yes=False):
+                return
 
         path = get_save_file(self, 'Save Vs profile as...', 'profile.txt')
         if path is not None:
@@ -550,7 +565,14 @@ class ModulusDampingPanel(_FittingPanel):
         try:
             PI = float(self.PI_edit.text())
         except ValueError:
-            warn(self, 'Plasticity index should be a number.', 'Error...')
+            PI = np.nan
+
+        if not 0 <= PI < np.inf:
+            warn(
+                self,
+                'Plasticity index should be a non-negative number.',
+                'Error...',
+            )
             return None
 
         self.curve = an.darendeli_curves(self.profile, PI)
@@ -779,9 +801,16 @@ class HHGFitPanel(Panel):
             warn(self, 'Please choose a "curve" file.')
             return None
 
-        if use_file and self.tau_max is None:
-            warn(self, 'Please choose a "Tau_max" file.')
-            return None
+        if use_file:
+            if self.tau_max is None:
+                warn(self, 'Please choose a "Tau_max" file.')
+                return None
+
+            try:
+                check_tau_max(self.profile, self.tau_max)
+            except InputError as err:
+                warn(self, str(err))
+                return None
 
         profile = self.profile.copy()
         curve = self.curve.copy() if use_curve else None
@@ -794,28 +823,42 @@ class HHGFitPanel(Panel):
             else None
         )
 
+        show_fig = self.show_fig.isChecked()
+
+        def fit(fig_output_dir: str | None) -> np.ndarray:
+            return an.fit_HH_G(
+                profile,
+                curve=curve,
+                tau_max=tau_max,
+                fig_output_dir=fig_output_dir,
+                profile_name=code,
+            )
+
         def task(ctx: TaskContext) -> pathlib.Path:
             ctx.progress(0, 'Calculating HH_G parameters...')
             if fig_dir is not None:
                 fig_dir.mkdir(parents=True, exist_ok=True)
+                params = fit(str(fig_dir))
+            elif show_fig:
+                # The figures are only created if they are also saved
+                with tempfile.TemporaryDirectory() as temp_dir:
+                    params = fit(temp_dir)
+            else:
+                params = fit(None)
 
-            params = an.fit_HH_G(
-                profile,
-                curve=curve,
-                tau_max=tau_max,
-                fig_output_dir=None if fig_dir is None else str(fig_dir),
-                profile_name=code,
-            )
+            ctx.progress(1)  # don't save the results if the user cancelled
             path = unique_path(out_dir / f'HH_G_{code}.txt')
             save_matrix(path, params)
             print(f'HH_G file saved as: {path}')
             return path
 
         def done(path: pathlib.Path) -> None:
-            show_pyplot_figures(show=self.show_fig.isChecked())
+            show_pyplot_figures(show=show_fig)
             info(self, 'Finished', f'HH_G parameters saved as:\n{path}')
             open_folder(path.parent)
 
+        # Discard the figures of a previous run that was cancelled (or failed)
+        show_pyplot_figures(show=False)
         return BackgroundTask(self, task, on_done=done).start()
 
 

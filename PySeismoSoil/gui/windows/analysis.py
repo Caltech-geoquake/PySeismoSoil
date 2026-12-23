@@ -39,6 +39,7 @@ from PySeismoSoil.gui.data_io import (
     InputError,
     check_consistency,
     check_data,
+    check_tau_max,
     format_duration,
     load_matrix,
     save_matrix,
@@ -913,13 +914,8 @@ class AnalysisPanel(Panel):
                 param_name=self.SPEC.params or 'H2',
             )
 
-        # The last value (of the bedrock) is optional
-        n_soil = len(self.profile) - 1
-        n_tau = np.size(self.tau_max)
-        if self.SPEC.strength and n_tau not in {n_soil, n_soil + 1}:
-            raise InputError(
-                'Number of layers in tau_max and in vs_profile should match.'
-            )
+        if self.SPEC.strength:
+            check_tau_max(self.profile, self.tau_max)
 
     def _job_is_valid(self, job: an.AnalysisJob) -> bool:
         try:
