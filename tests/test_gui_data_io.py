@@ -208,6 +208,13 @@ def test_read_peer_at2(tmp_path: pathlib.Path) -> None:
         io.read_peer_at2(path)
 
 
+def test_read_peer_at2__no_data(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / 'not_peer.txt'
+    path.write_text('a\nb\nc\nNPTS= 7, DT= .0050 SEC\nno numbers\n')
+    with pytest.raises(io.InputError, match='is not a PEER file'):
+        io.read_peer_at2(path)
+
+
 def test_read_smc(tmp_path: pathlib.Path) -> None:
     values = list(np.linspace(-20, 20, 19))
     path = tmp_path / 'record.smc'

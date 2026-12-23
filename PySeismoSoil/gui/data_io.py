@@ -237,6 +237,9 @@ def read_peer_at2(path: str | pathlib.Path) -> tuple[float, np.ndarray]:
     for line in lines[_PEER_NUM_HEADER_LINES:]:
         values.extend(_parse_floats(line))
 
+    if not values or not dt > 0:
+        raise InputError(f'{pathlib.Path(path).name} is not a PEER file.')
+
     return dt, np.array(values)
 
 

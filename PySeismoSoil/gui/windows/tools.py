@@ -72,6 +72,9 @@ GOF_NOTE = (
 )
 MIN_PERIOD_SEC = 0.01
 DEFAULT_FMIN_HZ = 0.1
+# What the calculations raise with invalid inputs (InputError is a ValueError),
+# or when a file cannot be read or saved
+TOOL_ERRORS = (ValueError, ArithmeticError, OSError)
 
 
 @register('tools')
@@ -260,7 +263,7 @@ class _FileListTool(Panel):
         try:
             for i in indices:
                 self.process(i, save=save)
-        except (InputError, ValueError) as err:
+        except TOOL_ERRORS as err:
             warn(self, str(err))
             return
 
@@ -638,6 +641,9 @@ class BaselineCorrectionPanel(_FileListTool):
                 'The cutoff frequency should be a number.'
             ) from err
 
+        if not cutoff > 0:
+            raise InputError('The cutoff frequency should be positive.')
+
         result = sig.baseline(self.data[i], cutoff_freq=cutoff)
         name = self.paths[i].name
         show_figure(
@@ -690,8 +696,9 @@ class FourierTransformPanel(_FileListTool):
         self.add_run_buttons('Transform')
         self.controls.addWidget(
             QLabel(
-                'Note: The unit of Fourier amplitude spectra equals the\n'
-                'product of the unit of the signal and the unit of time.'
+                'Note: The spectra are the direct results of the FFT.\n'
+                'Multiply them by the time step to get the spectra with\n'
+                'the unit of the signal times the unit of time.'
             ),
         )
         self.controls.addStretch()
@@ -828,8 +835,17 @@ class ResponseSpectraPanel(_FileListTool):
         except ValueError as err:
             raise InputError('The parameters should be numbers.') from err
 
-        if T_max <= MIN_PERIOD_SEC or density <= 0 or damping < 0:
-            raise InputError('The parameters are out of range.')
+        if not (
+            0 <= damping < 1
+            and MIN_PERIOD_SEC < T_max < np.inf
+            and 0 < density < np.inf
+        ):
+            raise InputError(
+                'The parameters are out of range. (The damping ratio should '
+                'be less than 100%, the maximum period should be more than '
+                f'{MIN_PERIOD_SEC} sec, and the array density should be '
+                'positive.)'
+            )
 
         n_pts = max(2, round(density * np.log10(T_max / MIN_PERIOD_SEC)))
         Tn, SA, PSA, SV, PSV, SD, _ = sr.response_spectra(
@@ -910,11 +926,14 @@ class _ConverterTool(_FileListTool):
         if indices is None:
             return
 
-        for k, i in enumerate(indices):
-            print(
-                f'Converting {k + 1} of {len(indices)}: {self.paths[i].name}'
-            )
-            self.process(i, save=True)
+        try:
+            for k, i in enumerate(indices):
+                name = self.paths[i].name
+                print(f'Converting {k + 1} of {len(indices)}: {name}')
+                self.process(i, save=True)
+        except TOOL_ERRORS as err:
+            warn(self, str(err))
+            return
 
         if indices and ask(
             self,
@@ -1082,6 +1101,7 @@ class DeconvolutionPanel(Panel):
         )
         self.profile: np.ndarray | None = None
         self.motion_paths: list[pathlib.Path] = []
+        self.motions: list[np.ndarray] = []
         self.profile_type = RadioGroup(
             'Profile type',
             [
@@ -1203,18 +1223,25 @@ class DeconvolutionPanel(Panel):
         paths : list[pathlib.Path]
             Paths of the motion files.
         """
-        self.motion_paths = list(paths)
+        valid_paths, motions = [], []
         for path in paths:
             try:
                 motion = load_matrix(path)
+                check_data(motion, 'motion', path.name)
             except (OSError, InputError) as err:
                 warn(self, str(err))
                 continue
 
+            valid_paths.append(path)
+            motions.append(motion)
             show_figure(
                 plots.motion_figure(motion, 'unknown', title=path.name),
                 path.name,
             )
+
+        if motions:
+            self.motion_paths = valid_paths
+            self.motions = motions
 
     def _select_motions(self) -> None:
         paths = get_open_files(self, 'Select free surface motion(s)...')
@@ -1231,7 +1258,14 @@ class DeconvolutionPanel(Panel):
             warn(self, 'Please enter all the rock properties.', 'Error...')
             return None
 
-        return np.array([[h, vs, xi, rho, 1], [0, vs, xi, rho, 1]])
+        profile = np.array([[h, vs, xi, rho, 1], [0, vs, xi, rho, 1]])
+        try:
+            check_data(profile, 'vs_profile', 'The rock layer')
+        except InputError as err:
+            warn(self, str(err), 'Error...')
+            return None
+
+        return profile
 
     def calculate(self) -> list[pathlib.Path]:
         """
@@ -1260,17 +1294,21 @@ class DeconvolutionPanel(Panel):
         boundary = 'rigid' if desired == 'total' else 'elastic'
         print('Deconvolving... ', end='')
         outputs = []
-        for path in self.motion_paths:
-            motion = load_matrix(path)
-            response, _ = sr.linear_site_resp(
-                profile, motion, boundary=boundary, deconv=True
-            )
-            if desired == 'incident':
-                response[:, 1] /= 2
-
+        for path, motion in zip(self.motion_paths, self.motions, strict=True):
             stem, ext = split_name(path.name)
             out = path.parent / f'{stem}_deconvolved{ext or ".txt"}'
-            save_matrix(out, response)
+            try:
+                response, _ = sr.linear_site_resp(
+                    profile, motion, boundary=boundary, deconv=True
+                )
+                if desired == 'incident':
+                    response[:, 1] /= 2
+
+                save_matrix(out, response)
+            except TOOL_ERRORS as err:
+                warn(self, f'{path.name}: {err}')
+                return outputs
+
             outputs.append(out)
             show_figure(
                 plots.deconvolution_figure(motion, response, path.name),
@@ -1346,8 +1384,12 @@ class GoodnessOfFitPanel(Panel):
 
     @staticmethod
     def _load(edit: QLineEdit, unit: RadioGroup) -> np.ndarray:
-        motion = load_matrix(pathlib.Path(edit.text().strip()))
-        check_data(motion, 'motion', pathlib.Path(edit.text()).name)
+        text = edit.text().strip()
+        if not text:
+            raise InputError('Please select both motions.')
+
+        motion = load_matrix(pathlib.Path(text))
+        check_data(motion, 'motion', pathlib.Path(text).name)
         motion[:, 1] /= ACCEL_UNITS[unit.value()]
         return motion
 
@@ -1378,10 +1420,19 @@ class GoodnessOfFitPanel(Panel):
             )
             fmin = DEFAULT_FMIN_HZ
 
-        meas, simu = _same_time_step(meas, simu)
+        if fmax is not None and not fmax > fmin:
+            warn(self, f'F_max should be higher than F_min ({fmin:g} Hz).')
+            return None
+
         print('Calculating goodness-of-fit scores...\n')
-        gof = GOF_Scores(meas, simu)
-        scores = gof.calc_scores(fmin=fmin, fmax=fmax)
+        try:
+            meas, simu = _same_time_step(meas, simu)
+            gof = GOF_Scores(meas, simu)
+            scores = gof.calc_scores(fmin=fmin, fmax=fmax)
+        except TOOL_ERRORS as err:
+            warn(self, str(err))
+            return None
+
         text = str(gof)
         print(text)
         Console.instance().show_console()

@@ -929,3 +929,85 @@ def test_gof_tool(gui: Dialogs, tmp_path: pathlib.Path) -> None:
     assert 'Warning: f_min value is invalid' not in gui.text()
     window.simu_path.setText(str(tmp_path / 'missing.txt'))
     assert window.calculate() is None
+
+
+@pytest.mark.parametrize(
+    ('name', 'field', 'value', 'message'),
+    [
+        ('tool_baseline_correction', 'cutoff', '0', 'should be positive'),
+        ('tool_response_spectra', 'damping', '100', 'out of range'),
+        ('tool_response_spectra', 'damping', 'nan', 'out of range'),
+        ('tool_response_spectra', 'max_period', 'inf', 'out of range'),
+    ],
+)
+def test_tools__invalid_parameters(
+        gui: Dialogs,
+        tmp_path: pathlib.Path,
+        name: str,
+        field: str,
+        value: str,
+        message: str,
+) -> None:
+    window = navigation.open_window(name)
+    window.load_files([_short_motion(tmp_path, 'm.txt')])
+    getattr(window, field).setText(value)
+    n_figs = _figure_count()
+    window.run(selected=False)
+    assert message in gui.text()
+    assert _figure_count() == n_figs
+
+
+@pytest.mark.parametrize(
+    ('name', 'output'),
+    [
+        ('tool_unit_converter', 'm_in_SI.txt'),
+        ('tool_baseline_correction', 'm_baseline_corrected.txt'),
+    ],
+)
+def test_tools__cannot_save(
+        gui: Dialogs, tmp_path: pathlib.Path, name: str, output: str
+) -> None:
+    window = navigation.open_window(name)
+    window.load_files([_short_motion(tmp_path, 'm.txt')])
+    (tmp_path / output).mkdir()  # so the file cannot be saved
+    window.run(selected=False, save=True)
+    assert output in gui.text()
+
+
+def test_deconvolution_tool__invalid_inputs(
+        gui: Dialogs, tmp_path: pathlib.Path
+) -> None:
+    window = navigation.open_window('tool_deconvolution')
+    good = _short_motion(tmp_path, 'good.txt')
+    bad = tmp_path / 'bad.txt'
+    save_matrix(bad, np.ones((5, 3)))
+    window.set_motions([bad, good])
+    assert 'bad.txt has incorrect number of columns' in gui.text()
+    assert window.motion_paths == [good]
+    for edit, value in (
+        (window.thickness, '30'),
+        (window.vs, '500'),
+        (window.density, '2000'),
+        (window.damping, '0'),
+    ):
+        edit.setText(value)
+
+    assert window.calculate() == []
+    assert 'non-positive' in gui.text()
+    window.damping.setText('2')
+    assert window.calculate() == [tmp_path / 'good_deconvolved.txt']
+
+
+def test_gof_tool__invalid_inputs(
+        gui: Dialogs, tmp_path: pathlib.Path
+) -> None:
+    window = navigation.open_window('tool_gof_score')
+    assert window.calculate() is None
+    assert 'Please select both motions' in gui.text()
+    motion_path = str(_short_motion(tmp_path, 'm.txt'))
+    window.meas_path.setText(motion_path)
+    window.simu_path.setText(motion_path)
+    window.fmin.setText('5')
+    window.fmax.setText('1')
+    assert window.calculate() is None
+    assert 'F_max should be higher' in gui.text()
