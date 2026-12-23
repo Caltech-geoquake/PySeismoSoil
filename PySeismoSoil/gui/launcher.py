@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
 
         raise ImportError(
             'The PySeismoSoil GUI needs PySide6. Please install it with '
-            '`pip install PySeismoSoil[gui]` (or `pip install PySide6`).',
+            '`pip install "PySeismoSoil[gui]"` (or `pip install PySide6`).',
         ) from err
 
     return app.run(argv)

@@ -10,7 +10,8 @@ import pytest
 from PIL import Image
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-# Skip these tests if PySide6 (or a system library that it needs) is missing
+# Skip these tests if PySide6 is not installed. (If only a system library that it
+# needs is missing, recent versions of pytest raise an error instead.)
 pytest.importorskip('PySide6.QtWidgets')
 pytest.importorskip('pytestqt')
 

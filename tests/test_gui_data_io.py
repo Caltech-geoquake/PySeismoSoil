@@ -1,8 +1,10 @@
 import pathlib
+import sys
 
 import numpy as np
 import pytest
 
+from PySeismoSoil import gui
 from PySeismoSoil.gui import data_io as io
 
 f_dir = pathlib.Path(__file__).parent / 'files'
@@ -43,6 +45,17 @@ def _smc_text(values: list[float], sampling_rate: int = 200) -> str:
     fields = [_smc_number(v) for v in values]
     lines += [''.join(fields[i : i + 8]) for i in range(0, len(fields), 8)]
     return '\n'.join(lines) + '\n'
+
+
+def test_launcher__PySide6_not_installed(
+        monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(sys.modules, 'PySide6.QtWidgets', None)
+    monkeypatch.delitem(sys.modules, 'PySeismoSoil.gui.app', raising=False)
+    monkeypatch.delattr(gui, 'app', raising=False)
+    # The quotes are needed in some shells (e.g., zsh, the default of macOS)
+    with pytest.raises(ImportError, match=r'"PySeismoSoil\[gui\]"'):
+        gui.main([])
 
 
 def test_load_matrix__delimiters_and_headers(tmp_path: pathlib.Path) -> None:
