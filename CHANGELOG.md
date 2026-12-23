@@ -58,8 +58,8 @@
   - `Ground_Motion.compare()` and `helper_site_response.compare_two_accel()`
     dropping the first sample of records that start at 0, filling the time from
     the time step to the start of records that start later with copies of their
-    first value, and (because of floating-point rounding) sometimes adding one
-    time step past the end of both records (#96)
+    first value, and (because of rounding in the time columns) sometimes adding
+    time steps past the end of both records (#96)
   - `helper_hh_calibration.produce_Darendeli_curves()` raising a `TypeError`
     when `strain_in_pct` is not given (the default, `None`, now uses
     `numpy.geomspace(1e-4, 10, 400)` as documented) (#87)

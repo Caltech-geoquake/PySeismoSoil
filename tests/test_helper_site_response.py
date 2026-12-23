@@ -511,6 +511,24 @@ T2 = np.array([0.0, 0.02, 0.04])
             np.array([5.0, 5.5, 6.0, 6.5]),
             id='identical_arrays_starting_at_5',
         ),
+        pytest.param(  # the first time step is 0.004999999997380655
+            43200 + np.arange(3001) * 0.005,
+            43200 + np.arange(3001) * 0.005,
+            np.linspace(43200, 43215, num=3001),
+            id='identical_arrays_with_large_times',
+        ),
+        pytest.param(  # the first time step is 0.003333, not 1/300
+            np.round(np.arange(9001) / 300, 6),
+            np.round(np.arange(9001) / 300, 6),
+            np.linspace(0, 30, num=9001),
+            id='identical_arrays_with_6_decimals',
+        ),
+        pytest.param(  # t1 is 30000.0000048 time steps of t2 long
+            43200 + np.arange(3001) * 0.01,
+            43204 + np.arange(21) * 0.001,
+            np.linspace(43200, 43230, num=30001),
+            id='different_time_steps_with_large_times',
+        ),
         pytest.param(
             T1,
             T2,
@@ -530,7 +548,7 @@ def test_align_two_time_arrays__normal_case(
 ) -> None:
     t_ = sr._align_two_time_arrays(t1.copy(), t2.copy())
     assert t_.shape == benchmark.shape
-    assert np.allclose(t_, benchmark)
+    assert np.allclose(t_, benchmark, rtol=0, atol=1e-6)
 
 
 def test_align_two_time_arrays__failure__length_less_than_2() -> None:
