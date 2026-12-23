@@ -29,7 +29,8 @@ def test_run__dpi() -> None:
     gm_in = Ground_Motion(str(f_dir / 'sample_accel.txt'), unit='gal')
     sea = Site_Effect_Adjustment(gm_in, 207, 892)
     fig = sea.run(show_fig=True, return_fig_obj=True, dpi=150)[1]
-    assert fig.dpi == 150
+    # On a HiDPI screen, matplotlib multiplies `fig.dpi` by the pixel ratio
+    assert fig.dpi / fig.canvas.device_pixel_ratio == 150
 
 
 @pytest.mark.parametrize(
