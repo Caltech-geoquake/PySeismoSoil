@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypeVar
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from PySeismoSoil.gui.widgets import (
@@ -81,6 +81,11 @@ def open_window(name: str, *, replace: QWidget | None = None) -> QWidget:
     """
     window = _REGISTRY[name]()
     _OPEN_WINDOWS.append(window)
+    # By default, Qt ignores the extra height that the labels with word wrap
+    # need, and squeezes the other widgets
+    size = window.sizeHint()
+    height = window.layout().totalHeightForWidth(size.width())
+    window.resize(size.expandedTo(QSize(0, height)))
     window.show()
     window.raise_()
     if replace is not None:

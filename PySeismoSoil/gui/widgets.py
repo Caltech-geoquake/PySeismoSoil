@@ -489,7 +489,12 @@ class _TeeStream:
 
     def write(self, text: str) -> int:
         if self._original is not None:
-            self._original.write(text)
+            try:
+                self._original.write(text)
+            except UnicodeEncodeError:  # e.g., a path with Chinese characters
+                encoding = self._original.encoding
+                data = text.encode(encoding, errors='backslashreplace')
+                self._original.write(data.decode(encoding))
 
         if text:
             self._emitter.text_written.emit(text)

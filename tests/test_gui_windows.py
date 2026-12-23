@@ -16,7 +16,12 @@ pytest.importorskip('pytestqt')
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QApplication,
+    QFileDialog,
+    QMessageBox,
+)
 from pytestqt.qtbot import QtBot
 
 from PySeismoSoil.gui import analyses as an
@@ -143,6 +148,20 @@ def test_all_windows_open(gui: Dialogs) -> None:
 
 
 @pytest.mark.usefixtures('gui')
+def test_buttons_are_not_squeezed(qapp: QApplication) -> None:
+    for name in navigation.registered_names():
+        window = navigation.open_window(name)
+        qapp.processEvents()
+        for btn in window.findChildren(QAbstractButton):
+            if btn.isVisible():
+                assert btn.height() >= btn.minimumSizeHint().height(), (
+                    f'{name}: {btn.text()}'
+                )
+
+        window.close()
+
+
+@pytest.mark.usefixtures('gui')
 def test_navigation() -> None:
     main = navigation.open_window('main')
     tools = main.open_sub_panel('tools')
@@ -165,6 +184,21 @@ def test_console(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
     qtbot.waitUntil(lambda: 'hello console' in console.text())
     console.clear()
     assert console.text() == ''
+
+
+def test_console__stdout_cannot_encode_the_text(
+        qapp: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = std_io.BytesIO()  # e.g., redirected to a file on Windows
+    stdout = std_io.TextIOWrapper(raw, encoding='cp1252', write_through=True)
+    monkeypatch.setattr(sys, 'stdout', stdout)
+    console = Console.instance()
+    console.redirect_std_streams()
+    console.clear()
+    print('profile_\u5730.txt')
+    qapp.processEvents()
+    assert console.text() == 'profile_\u5730.txt\n'
+    assert b'profile_\\u5730.txt' in raw.getvalue()
 
 
 # ----------------------------------------------------------------------------
