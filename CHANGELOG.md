@@ -37,7 +37,12 @@
     (`MKZ_Param_Multi_Layer`) (#60)
   - The low-pass, high-pass, band-pass, and band-stop filters shifting the
     signal in time (not zero-phase) and ignoring `padlen`. This also affected
-    `baseline()`, `Ground_Motion.baseline_correct()`, and the GoF scores (#77)
+    `baseline()`, `Ground_Motion.baseline_correct()`, and the GoF scores. The
+    filters now run forward and backward, so they attenuate twice as much (in
+    dB) as before (e.g., the gain at the cut-off frequency is 1/2 instead of
+    1/sqrt(2)). They also raise a `ValueError` when the signal does not have
+    more time steps than the pad length (150 by default in `Ground_Motion`'s
+    filter methods) (#77)
   - `MKZ_Param_Multi_Layer` reading H4 parameter files (and 2D arrays) in the
     wrong row order, which made `s` 0 and the G/Gmax and damping curves flat.
     Its `save_txt()` and `get_all_H4_x_params(save_txt=True)` now also write

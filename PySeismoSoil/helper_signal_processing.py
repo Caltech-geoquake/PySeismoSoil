@@ -51,6 +51,7 @@ def lowpass(
         Pad length (the number of elements by which to extend x at both ends of
         axis before applying the filter). If ``None``, use the default value.
         (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfiltfilt.html)
+        The signal must have more elements than the pad length.
 
     Returns
     -------
@@ -93,6 +94,7 @@ def highpass(
         Pad length (the number of elements by which to extend x at both ends of
         axis before applying the filter). If ``None``, use the default value.
         (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfiltfilt.html)
+        The signal must have more elements than the pad length.
 
     Returns
     -------
@@ -134,7 +136,8 @@ def bandpass(
     padlen : int | None, default=None
         Pad length (the number of elements by which to extend x at both ends of
         axis before applying the filter). If ``None``, use the default value
-        (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfiltfilt.html)
+        (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfiltfilt.html).
+        The signal must have more elements than the pad length.
 
     Returns
     -------
@@ -176,7 +179,8 @@ def bandstop(
     padlen : int | None, default=None
         Pad length (the number of elements by which to extend x at both ends of
         axis before applying the filter). If ``None``, use the default value
-        (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfiltfilt.html)
+        (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfiltfilt.html).
+        The signal must have more elements than the pad length.
 
     Returns
     -------
