@@ -930,8 +930,9 @@ class Multiple_Damping_Curves(Multiple_Curves):
         A file name of a validly formatted "curve file", or a list of 2-column
         numpy arrays, which are in (strain [%], damping [%]) format.
     sep : str, default='\t'
-        Delimiter of the file to be imported. If ``filename_or_list_of_curves``
-        is a list, this parameter has no effect.
+        Delimiter of the file to be imported (if ``filename_or_list_of_curves``
+        is a file name). It is also the default delimiter of the text files
+        that the methods of this class save.
 
     Attributes
     ----------
@@ -1066,9 +1067,8 @@ class Multiple_Damping_Curves(Multiple_Curves):
         GGmax_filler_value : float, default=1.0
             A dummy value to fill all the G/Gmax curves.
         save_to_file : bool, default=False
-            Whether to save the "curve matrix" as a text file. The file uses
-            the same delimiter (``sep``) as the "curve file" that this object
-            was read from, or a tab if this object was not read from a file.
+            Whether to save the "curve matrix" as a text file. Its delimiter is
+            the ``sep`` that this object was created with (tab by default).
         full_file_name : str | None, default=None
             Full file name to save to the hard drive. It can be ``None`` if
             ``save_to_file`` is set to ``False``. If ``save_to_file`` is
@@ -1390,8 +1390,9 @@ class Multiple_GGmax_Curves(Multiple_Curves):
         A file name of a validly formatted "curve file", or a list of 2-column
         numpy arrays, which are in (strain [%], G/Gmax) format.
     sep : str, default='\t'
-        Delimiter of the file to be imported. If ``filename_or_list_of_curves``
-        is a list, this parameter has no effect.
+        Delimiter of the file to be imported (if ``filename_or_list_of_curves``
+        is a file name). It is also the default delimiter of the text files
+        that the methods of this class save.
 
     Attributes
     ----------
@@ -1526,9 +1527,8 @@ class Multiple_GGmax_Curves(Multiple_Curves):
         damping_filler_value : float, default=1.0
             A dummy value to fill all the damping curves.
         save_to_file : bool, default=False
-            Whether to save the "curve matrix" as a text file. The file uses
-            the same delimiter (``sep``) as the "curve file" that this object
-            was read from, or a tab if this object was not read from a file.
+            Whether to save the "curve matrix" as a text file. Its delimiter is
+            the ``sep`` that this object was created with (tab by default).
         full_file_name : str | None, default=None
             Full file name to save to the hard drive. It can be ``None`` if
             ``save_to_file`` is set to ``False``. If ``save_to_file`` is
