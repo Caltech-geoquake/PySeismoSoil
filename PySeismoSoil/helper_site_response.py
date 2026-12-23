@@ -1640,7 +1640,9 @@ def amplify_motion(  # noqa: PLR0915
             phase_ss = np.append(0.0, phase_ss)
     else:
         # keep downsampling `input_motion` until f_array covers the freq range
-        while np.max(f_array) < fmax:
+        # (with a tolerance, because rounding errors can make `fmax` slightly
+        # higher than the Nyquist frequency)
+        while np.max(f_array) < fmax * (1 - 1e-6):
             input_motion = input_motion[::2, :]
             if input_motion.shape[0] <= 1:
                 raise ValueError(

@@ -353,6 +353,9 @@ def test_amplify_motion__cosine_at_an_FFT_bin(n: int, *, deconv: bool) -> None:
     [
         pytest.param(1000, id='even_length'),
         pytest.param(1001, id='odd_length'),
+        # Here, the frequency of the last FFT bin is 50.00000000000001 Hz
+        # because of rounding errors
+        pytest.param(1248, id='even_length_with_rounding_error'),
     ],
 )
 def test_amplify_motion__tf_up_to_the_Nyquist_frequency(n: int) -> None:
