@@ -70,7 +70,11 @@
     computing the spectra with the first time step for the whole record. Like a
     time array whose steps grow, it now raises a `ValueError`. This also
     applies to `Ground_Motion.get_response_spectra()` and to the spectra scores
-    (d8 and d9, `score_spectra=True`) of `GOF_Scores.calc_scores()` (#66)
+    (d8 and d9, `score_spectra=True`) of `GOF_Scores.calc_scores()`. The steps
+    also shrink when the time column of an evenly sampled record is rounded so
+    that its first step is too long, such as 0, 0.006667, 0.013333, 0.02 for
+    150 Hz. Such a record is now also rejected; give `Ground_Motion` only the
+    motion (one column) and the exact `dt` instead (#66)
   - `helper_hh_calibration.produce_Darendeli_curves()` raising a `TypeError`
     when `strain_in_pct` is not given (the default, `None`, now uses
     `numpy.geomspace(1e-4, 10, 400)` as documented) (#87)
