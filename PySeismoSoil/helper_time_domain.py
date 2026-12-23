@@ -51,7 +51,7 @@ TABK = np.array(
 # The same default values as MATLAB SeismoSoil
 DEFAULT_F_MAX_HZ = 30.0  # maximum frequency modeled
 DEFAULT_PPW = 10  # points per wavelength
-DEFAULT_N_DT = 30  # number of sub-steps in one time step
+DEFAULT_N_DT = 30  # minimum number of sub-steps in one time step
 DEFAULT_N_SPR = 120  # number of Iwan springs
 
 # Initial capacity of the reversal-point memory of the non-Masing models (H4
@@ -165,7 +165,10 @@ def time_domain_site_response(  # noqa: PLR0915
     ppw : int, default=DEFAULT_PPW
         Number of points per wavelength (of ``f_max``).
     n_dt : int, default=DEFAULT_N_DT
-        Number of sub-steps in each time step of the input motion.
+        Minimum number of sub-steps in each time step of the input motion. More
+        sub-steps are used if the explicit scheme needs them to be stable (when
+        the profile has thin and stiff layers, or the time step of the input
+        motion is long).
     N_spr : int, default=DEFAULT_N_SPR
         Number of Iwan springs (``"EPP"`` and ``"H2"`` models).
     progress_callback : ProgressCallback | None, default=None
@@ -199,6 +202,25 @@ def time_domain_site_response(  # noqa: PLR0915
     ------
     ValueError
         When the inputs are invalid
+
+    Notes
+    -----
+    The results are the same as those of the Fortran kernels of MATLAB
+    SeismoSoil (including ``NLHH``, which ``Nonlinear_Simulation`` uses). This
+    includes the following properties of their numerical scheme:
+
+    - The small-strain damping is lower than the damping in ``vs_profile``,
+      because the memory variables are driven by the average of the current
+      total strain and the previous strain without its memory variables (rather
+      than by the total strain only). At 1 Hz, damping ratios of 1%, 2%, 5%,
+      and 10% become about 0.9%, 1.7%, 3.5%, and 5.2%.
+    - The Vs in ``vs_profile`` is the velocity at very high frequencies. The
+      damping makes the velocity at lower frequencies lower (at 1 Hz, about 7%
+      lower for a damping ratio of 2%, and 14% lower for 5%), so the resonance
+      frequencies are lower than in the frequency-domain simulations.
+    - The Iwan springs yield at fixed strains, with a step of 0.05 in log10
+      scale. Therefore, the actual strength in the EPP model is up to 11% lower
+      than ``tau_max``.
     """
     if model not in MODEL_CODES:
         raise ValueError(f'`model` must be one of {list(MODEL_CODES)}.')
@@ -209,19 +231,6 @@ def time_domain_site_response(  # noqa: PLR0915
     profile = np.asarray(vs_profile, dtype=float)
     motion = np.asarray(incident_motion, dtype=float)
     _check_inputs(profile, motion, model, G_param, xi_param, tau_max)
-
-    # ------- Input motion: linearly interpolate to the sub-steps ------------
-    t = motion[:, 0]
-    a = motion[:, 1]
-    nt_out = len(t)
-    dt = (t[1] - t[0]) / n_dt
-    n_new = (nt_out - 1) * n_dt + 1
-    a_in = np.zeros(n_new)
-    xi_frac = np.arange(1, n_dt + 1) / n_dt
-    for i in range(1, nt_out):
-        a_in[(i - 1) * n_dt : i * n_dt] = (1.0 - xi_frac) * a[i - 1] + (
-            xi_frac * a[i]
-        )
 
     # ------- Soil profile ---------------------------------------------------
     n_layer = profile.shape[0] - 1
@@ -283,6 +292,21 @@ def time_domain_site_response(  # noqa: PLR0915
         else:  # HH: the "Gmax" of the HH parameters (6th row) is used
             gmax2[0] = p_g[:, 5]
             gmax2[1] = p_x[:, 5]
+
+    # ------- Input motion: linearly interpolate to the sub-steps ------------
+    t = motion[:, 0]
+    a = motion[:, 1]
+    nt_out = len(t)
+    gmax_init = gmax2[0] if model == 'HH' else gmax_lin
+    n_dt = _num_substeps(t[1] - t[0], n_dt, dz=dz, rho=rho, G=gmax_init)
+    dt = (t[1] - t[0]) / n_dt
+    n_new = (nt_out - 1) * n_dt + 1
+    a_in = np.zeros(n_new)
+    xi_frac = np.arange(1, n_dt + 1) / n_dt
+    for i in range(1, nt_out):
+        a_in[(i - 1) * n_dt : i * n_dt] = (1.0 - xi_frac) * a[i - 1] + (
+            xi_frac * a[i]
+        )
 
     # ------- Initialization -------------------------------------------------
     N = lay_max + 1  # number of nodes
@@ -355,6 +379,44 @@ def time_domain_site_response(  # noqa: PLR0915
     return layer_depth, node_depth, out_a, out_v, out_d, out_gamma, out_tau
 
 
+def _num_substeps(
+        dt: float, n_dt: int, *, dz: np.ndarray, rho: np.ndarray, G: np.ndarray
+) -> int:
+    """
+    Calculate the number of sub-steps that keep the explicit scheme stable.
+
+    Parameters
+    ----------
+    dt : float
+        Time step of the input motion.
+    n_dt : int
+        Minimum number of sub-steps.
+    dz : np.ndarray
+        Thickness of every sub-layer.
+    rho : np.ndarray
+        Mass density of every sub-layer.
+    G : np.ndarray
+        Initial shear modulus of every sub-layer.
+
+    Returns
+    -------
+    int
+        The number of sub-steps in one time step: ``n_dt``, or 2 times the
+        minimum number for a stable scheme (as in ``runNLHH.m``), whichever is
+        larger.
+    """
+    # Mass and stiffness (per unit area) at the top of every sub-layer, as in
+    # `_march()`. The critical time step of an explicit scheme is 2 / omega,
+    # and omega**2 <= 2 * stiffness / mass (Gershgorin circle theorem). In a
+    # uniform profile, it is `dz / Vs`. The factor of 2 leaves a margin for the
+    # H4 and HH models, whose unloading modulus can be larger than Gmax.
+    k = G / dz
+    stiffness = k + np.concatenate(([0.0], k[:-1]))
+    mass = rho * (dz + np.concatenate(([0.0], dz[:-1]))) / 2.0
+    dt_critical = np.min(np.sqrt(2.0 * mass / stiffness))
+    return max(n_dt, 2 * int(np.ceil(dt / dt_critical)))
+
+
 def _grow_reversal_memory(
         xtu: np.ndarray, ytu: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -422,6 +484,12 @@ def _check_inputs(
         raise ValueError(
             'Thickness (except the bedrock), Vs, damping, and density in'
             ' `vs_profile` must be positive.',
+        )
+
+    if model != 'linear' and np.any(profile[:-1, 4] < 1):
+        raise ValueError(
+            'Material numbers (except the bedrock) in `vs_profile` must start'
+            ' from 1.'
         )
 
     if motion.ndim != 2 or motion.shape[1] != _NUM_MOTION_COLUMNS:  # noqa: PLR2004

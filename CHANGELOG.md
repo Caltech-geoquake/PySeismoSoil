@@ -12,7 +12,10 @@
     with the linear, elastic-perfectly-plastic (EPP), H2, H4, and HH models. It
     is a Python port (compiled with `numba`) of the time-domain solvers of
     MATLAB SeismoSoil (`nlHH.m`, `nlH4.m`, `nlH2.m`, and `nlEPP.m`), so it does
-    not need the Fortran executables, and it runs on Linux too
+    not need the Fortran executables, and it runs on Linux too. The results are
+    the same, except that it uses more than 30 sub-steps per time step when the
+    solution would otherwise be unstable (thin and stiff layers, or a long time
+    step). The original solvers return wrong results then, without a warning
   - `helper_simulations.equiv_linear_freq_dependent()`: frequency-dependent
     equivalent linear site response (Kausel & Assimaki, 2002)
 - Changed

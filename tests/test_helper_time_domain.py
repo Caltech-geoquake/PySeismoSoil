@@ -55,6 +55,107 @@ def test_output_shapes_and_depths() -> None:
     assert np.allclose(outputs[2][:, -1], 0)
 
 
+@pytest.mark.parametrize(
+    ('model', 'boundary', 'surface', 'max_strain'),
+    [
+        (
+            'linear',
+            'elastic',
+            [-2.16941, -3.12298, -6.45825, -4.63876, -0.742554],
+            0.00522307,
+        ),
+        (
+            'EPP',
+            'elastic',
+            [-1.13784, -0.495949, -0.642098, -0.314361, -0.345897],
+            4.96607,
+        ),
+        (
+            'H2',
+            'borehole',
+            [-1.13828, -0.833424, -1.29191, -1.66961, -1.79814],
+            0.191806,
+        ),
+        (
+            'H4',
+            'rigid',
+            [-1.29236, 0.111152, -1.8236, -1.78328, -1.99547],
+            1.18786,
+        ),
+        (
+            'HH',
+            'elastic',
+            [-1.48735, 0.477941, -1.59252, -1.51776, -1.48713],
+            9.26279,
+        ),
+    ],
+)
+def test_same_results_as_fortran_kernels(
+        model: str, boundary: str, surface: list[float], max_strain: float
+) -> None:
+    # The expected values are from the Fortran executables of MATLAB SeismoSoil
+    # (TDLinear, NLEPP, NLH2, NLH4, and NLHH), run with the same inputs. They
+    # write 6 significant digits.
+    params = {
+        'linear': {},
+        'EPP': {'tau_max': np.array([2e4, 3e4, 5e4, 8e4, 1e5])},
+        'H2': {'G_param': H4_G},
+        'H4': {'G_param': H4_G, 'xi_param': H4_X},
+        'HH': {'G_param': HH_G, 'xi_param': HH_X},
+    }
+    results = _run(
+        model, _motion(600, 3.0), boundary=boundary, **params[model]
+    )
+    out_a, out_gamma = results[2], results[5]
+    assert np.allclose(out_a[[200, 300, 400, 500, 599], 0], surface, rtol=1e-5)
+    assert np.isclose(np.max(np.abs(out_gamma)), max_strain, rtol=1e-5)
+
+
+@pytest.mark.parametrize('model', ['linear', 'EPP', 'HH'])
+def test_thin_and_stiff_layers_are_stable(model: str) -> None:
+    # 30 sub-steps are too few here: the Courant number would be 1.6. The
+    # accelerations inside the profile were then larger than 100 m/s/s (EPP and
+    # HH), or infinite (linear).
+    fine_layers = np.tile([0.5, 1200.0, 0.02, 2100.0, 4.0], (10, 1))
+    profile = np.vstack((PROFILE[:3], fine_layers, PROFILE[-1:]))
+    motion = _motion(500, 1.0)
+    motion[:, 0] *= 2  # time step: 0.02 s
+    params = {
+        'linear': {},
+        'EPP': {'tau_max': np.full(4, 1e5)},
+        'HH': {'G_param': HH_G, 'xi_param': HH_X},
+    }[model]
+    max_accel = [
+        np.max(
+            np.abs(
+                td.time_domain_site_response(
+                    profile, motion, model=model, n_dt=n_dt, **params
+                )[2]
+            ),
+            axis=0,
+        )
+        for n_dt in (td.DEFAULT_N_DT, 200)
+    ]
+    assert np.allclose(max_accel[0], max_accel[1], rtol=0.02)
+
+
+@pytest.mark.parametrize(
+    ('dt', 'n_dt', 'expected'),
+    [
+        (0.01, 30, 30),  # the usual case: the same as MATLAB SeismoSoil
+        (0.02, 30, 30),
+        (0.01, 100, 100),
+        (0.1, 30, 120),  # 2 * 0.1 / (0.5 / 300)
+    ],
+)
+def test_num_substeps(dt: float, n_dt: int, expected: int) -> None:
+    dz = np.array([0.5, 0.5, 1.0])
+    Vs = np.array([300.0, 300.0, 600.0])
+    rho = np.full(3, 1900.0)
+    result = td._num_substeps(dt, n_dt, dz=dz, rho=rho, G=rho * Vs**2)
+    assert result == expected
+
+
 def test_epp_with_large_strength_is_linear() -> None:
     motion = _motion(600, 2.0)
     linear = _run('linear', motion)
@@ -199,6 +300,18 @@ def test_progress_callback_can_abort() -> None:
 def test_invalid_inputs(kwargs: dict, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         td.time_domain_site_response(PROFILE, _motion(100, 0.1), **kwargs)
+
+
+def test_invalid_material_number() -> None:
+    profile = PROFILE.copy()
+    profile[0, 4] = 0
+    with pytest.raises(ValueError, match='must start from 1'):
+        td.time_domain_site_response(
+            profile, _motion(100, 0.1), model='H2', G_param=H4_G
+        )
+
+    # The linear model does not use the material numbers
+    td.time_domain_site_response(profile, _motion(100, 0.1), model='linear')
 
 
 def test_invalid_profile_and_motion() -> None:
