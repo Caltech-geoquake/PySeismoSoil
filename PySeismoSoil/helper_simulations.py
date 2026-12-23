@@ -551,16 +551,19 @@ def equiv_linear_freq_dependent(
     half_N = (N + 1) // 2  # `N` is odd
     freq = np.arange(N) / (N * dt)  # frequencies of the FFT bins
 
-    # Curves of every layer (strain and damping in unit of 1). The damping
+    # Curves of every layer (strain and damping in unit of 1), with the same
+    # end points for the interpolation as in `equiv_linear()`. The damping
     # curves start from the damping of the Vs profile.
-    log_strain_G, G_vector, log_strain_D, D_vector = [], [], [], []
+    strain_G, G_vector, strain_D, D_vector = [], [], [], []
     for k in range(n_layer - 1):
         col = mat_nr[k] * 4
-        log_strain_G.append(np.log10(curve_matrix[:, col] / 100.0))
-        G_vector.append(curve_matrix[:, col + 1])
-        log_strain_D.append(np.log10(curve_matrix[:, col + 2] / 100.0))
+        GGmax = curve_matrix[:, col + 1]
         damping = curve_matrix[:, col + 3] / 100.0
-        D_vector.append(damping - damping[0] + D[k])
+        damping = damping - damping[0] + D[k]
+        strain_G.append(np.r_[0, curve_matrix[:, col] / 100.0, 100])
+        G_vector.append(np.r_[1, GGmax, min(1e-4, GGmax[-1])])
+        strain_D.append(np.r_[0, curve_matrix[:, col + 2] / 100.0, 100])
+        D_vector.append(np.r_[damping[0], damping, damping[-1]])
 
     # Modulus and damping: shape (half_N, n_layer)
     G_f = np.tile(Gmax, (half_N, 1))
@@ -601,11 +604,10 @@ def equiv_linear_freq_dependent(
                 else FD_EQL_RELAXATION * eff_strain_new
                 + (1 - FD_EQL_RELAXATION) * eff_strain[:, k]
             )
-            log_eff_strain = np.log10(np.maximum(eff_strain[:, k], 1e-12))
             G_f[:, k] = Gmax[k] * np.interp(
-                log_eff_strain, log_strain_G[k], G_vector[k]
+                eff_strain[:, k], strain_G[k], G_vector[k]
             )
-            D_f[:, k] = np.interp(log_eff_strain, log_strain_D[k], D_vector[k])
+            D_f[:, k] = np.interp(eff_strain[:, k], strain_D[k], D_vector[k])
 
         if verbose:
             print(f'  max. strain diff = {strain_diff * 100:7.2f}%')

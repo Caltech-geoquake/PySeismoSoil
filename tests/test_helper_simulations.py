@@ -125,6 +125,25 @@ def test_equiv_linear_freq_dependent__strong_motion() -> None:
     assert np.all((ratio > 0.1) & (ratio < 10))
 
 
+def test_equiv_linear_freq_dependent__constant_effective_strain(
+        monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # If the effective strain does not depend on frequency, the method is the
+    # same as the classic equivalent linear method
+    monkeypatch.setattr(
+        sim, '_ka02_strain_shape', lambda freq, _: np.ones_like(freq)
+    )
+    profile = np.genfromtxt(f_dir / 'profile_FKSH14.txt')
+    curve = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
+    motion = _scaled_motion(0.5)
+    kwargs = {'tol': 1e-4, 'max_iter': 50}
+    eql = sim.equiv_linear(profile, motion, curve, **kwargs)
+    fd_eql = sim.equiv_linear_freq_dependent(profile, motion, curve, **kwargs)
+    pga = np.max(np.abs(eql[3][:, 1]))
+    assert np.allclose(fd_eql[3][:, 1], eql[3][:, 1], atol=0.02 * pga)
+    assert np.allclose(fd_eql[10], eql[10], rtol=0.02)  # max strain & stress
+
+
 def test_ka02_strain_shape() -> None:
     freq = np.linspace(0, 25, 1001)
     spectrum = np.exp(-freq / 3.0) + 1e-3
