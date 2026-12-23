@@ -13,6 +13,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 pytest.importorskip('PySide6.QtWidgets')
 pytest.importorskip('pytestqt')
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 from pytestqt.qtbot import QtBot
@@ -324,6 +325,102 @@ def test_analysis_damping_in_percent(
     window.output_dir = tmp_path / 'out'
     _wait(qtbot, window.start())
     assert (tmp_path / 'out' / 'm' / 'm_linear_TF.txt').exists()
+
+
+@pytest.mark.usefixtures('gui')
+@pytest.mark.parametrize(
+    'name', ['analysis_linear_fd', 'analysis_linear_td', 'analysis_nl_epp']
+)
+def test_analysis_without_material_numbers(
+        qtbot: QtBot, tmp_path: pathlib.Path, name: str
+) -> None:
+    profile = load_matrix(f_dir / 'profile_FKSH14.txt')
+    profile[:, 4] = 0  # as "Vs Profile Generator" saves blank cells
+    save_matrix(tmp_path / 'profile.txt', profile)
+    window = navigation.open_window(name)
+    window.load_profile(tmp_path / 'profile.txt')
+    if name == 'analysis_nl_epp':
+        window._calc_tau_max()
+
+    window.load_motions([_short_motion(tmp_path, 'm.txt')])
+    window.output_dir = tmp_path / 'out'
+    _wait(qtbot, window.start())
+    result = load_matrix(tmp_path / 'out' / 'm' / 'm_accel_on_surface.txt')
+    assert np.all(np.isfinite(result))
+
+
+def test_output_folder(gui: Dialogs, tmp_path: pathlib.Path) -> None:
+    window = navigation.open_window('analysis_linear_fd')
+    window.load_profile(f_dir / 'profile_FKSH14.txt')
+    gui.directory = str(tmp_path)
+    window._select_output_dir()
+    # The user leaves the text field of the profile name without changing it
+    window.profile_name_edit.editingFinished.emit()
+    assert window.output_dir == tmp_path
+    window.profile_name_edit.setText('Site_2')
+    window.profile_name_edit.editingFinished.emit()
+    assert window.output_dir.name.startswith('Site_2_')
+
+
+def test_output_folder__cannot_be_created(
+        gui: Dialogs, tmp_path: pathlib.Path
+) -> None:
+    window = navigation.open_window('analysis_linear_fd')
+    window.load_profile(f_dir / 'profile_FKSH14.txt')
+    motion_path = _short_motion(tmp_path, 'm.txt')
+    window.load_motions([motion_path])
+    window.output_dir = motion_path / 'out'  # inside a file
+    assert window.start() is None
+    assert 'Cannot create the output folder' in gui.text()
+
+
+def test_calculated_inputs_are_not_used_with_another_file(
+        gui: Dialogs, qtbot: QtBot, tmp_path: pathlib.Path
+) -> None:
+    profile_path = f_dir / 'profile_FKSH14.txt'
+    curve_path = f_dir / 'curve_FKSH14.txt'
+    epp = navigation.open_window('analysis_nl_epp')
+    epp.load_profile(profile_path)
+    epp._calc_tau_max()
+    epp.load_profile(profile_path)
+    assert epp.tau_max is None
+    epp._calc_tau_max()
+    save_matrix(tmp_path / 'Tau_max.txt', epp.tau_max)
+    epp.load_tau_max(tmp_path / 'Tau_max.txt')
+    epp.load_profile(profile_path)
+    assert epp.tau_max is not None  # it came from a file
+    epp.tau_max = epp.tau_max[:2]
+    epp.load_motions([_short_motion(tmp_path, 'm.txt')])
+    assert epp.start() is None
+    assert 'Number of layers in tau_max' in gui.text()
+
+    h2 = navigation.open_window('analysis_nl_h2')
+    h2.load_curve(curve_path)
+    h2._fit_params('G')
+    _wait_all(qtbot)
+    assert h2.G_param is not None
+    h2.load_curve(curve_path)
+    assert h2.G_param is None
+
+
+def test_linear_tf_buttons__invalid_profile(
+        gui: Dialogs, tmp_path: pathlib.Path
+) -> None:
+    profile = load_matrix(f_dir / 'profile_FKSH14.txt')
+    profile[1, 1] = 0
+    save_matrix(tmp_path / 'profile.txt', profile)
+    window = navigation.open_window('analysis_linear_fd')
+    window.load_profile(tmp_path / 'profile.txt')
+    gui.messages.clear()
+    window._plot_linear_tf()
+    assert 'non-positive' in gui.text()
+
+
+@pytest.mark.usefixtures('gui')
+def test_buttons_take_the_focus() -> None:
+    # Otherwise (on macOS) the text being edited is not used
+    window = navigation.open_window('analysis_linear_fd')
+    assert window.start_button.focusPolicy() == Qt.FocusPolicy.StrongFocus
 
 
 def test_linear_tf_buttons(gui: Dialogs, tmp_path: pathlib.Path) -> None:

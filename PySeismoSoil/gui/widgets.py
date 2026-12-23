@@ -122,6 +122,9 @@ def button(
         The button.
     """
     btn = QPushButton(text)
+    # On macOS, a button does not take the focus on click by default. Then the
+    # text that the user is still editing would not be used by ``slot``.
+    btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
     btn.clicked.connect(lambda *_: slot())
     if tooltip:
         btn.setToolTip(tooltip)

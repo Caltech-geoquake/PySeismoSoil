@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -151,6 +150,9 @@ class AnalysisPanel(Panel):
         self.motion_names: list[str] = []
         self.corrected: list[bool] = []
         self.output_dir: pathlib.Path | None = None
+        # Names of the attributes (e.g., "tau_max") that were calculated from
+        # another input, i.e., not loaded from a file
+        self._calculated: set[str] = set()
         self.last_results: list[Figure] = []
         self.steps: list[_Step] = []
         self._build()
@@ -381,12 +383,11 @@ class AnalysisPanel(Panel):
             checks.addWidget(self.use_parallel)
 
         layout.addLayout(checks, 0, 0)
-        start = QPushButton('Start')
+        start = button('Start', self.start)
         start.setMinimumSize(140, 60)
         font = start.font()
         font.setPointSize(18)
         start.setFont(font)
-        start.clicked.connect(lambda *_: self.start())
         self.start_button = start
         layout.addWidget(start, 1, 0)
         others = QVBoxLayout()
@@ -428,7 +429,7 @@ class AnalysisPanel(Panel):
             return False
 
         try:
-            check_data(profile, 'vs_profile')
+            check_data(self._fill_material_numbers(profile), 'vs_profile')
         except InputError as err:
             # As MATLAB SeismoSoil, only warn (e.g., the damping can be in %)
             warn(self, str(err))
@@ -437,6 +438,7 @@ class AnalysisPanel(Panel):
 
         self.profile = profile
         self.profile_path = path
+        self._forget_calculated('tau_max')
         self.site_code = site_code_from_filename(path.name)
         self.profile_name_edit.setText(self.site_code)
         self._set_default_output_dir()
@@ -456,8 +458,12 @@ class AnalysisPanel(Panel):
         show_figure(plots.vs_profile_figure(self.profile, name), name)
 
     def _rename_profile(self) -> None:
-        self.site_code = self.profile_name_edit.text().strip()
-        self._set_default_output_dir()
+        # Qt also calls this when the user leaves the text field without
+        # changing it. Then keep the output folder that the user selected.
+        name = self.profile_name_edit.text().strip()
+        if name != self.site_code:
+            self.site_code = name
+            self._set_default_output_dir()
 
     def _set_default_output_dir(self) -> None:
         folder = f'{self.site_code}_{self.method.folder_suffix}'
@@ -465,9 +471,26 @@ class AnalysisPanel(Panel):
         self.output_label.setText(f'Output folder: {self.output_dir}')
 
     def _profile_in_SI(self) -> np.ndarray:
-        profile = np.array(self.profile, dtype=float)
+        profile = self._fill_material_numbers(self.profile)
         profile[:, 2] /= self.xi_unit.value()
         profile[:, 3] /= self.rho_unit.value()
+        return profile
+
+    def _fill_material_numbers(self, profile: np.ndarray) -> np.ndarray:
+        """
+        Copy a Vs profile, and fill in the material numbers if they are blank.
+
+        They are optional for the analyses that don't use the properties of the
+        materials, but the functions of PySeismoSoil need valid numbers.
+        """
+        profile = np.array(profile, dtype=float)
+        if (
+            not (self.SPEC.curves or self.SPEC.params)
+            and profile.shape[1] == NUM_PROFILE_COLUMNS
+            and np.any(profile[:-1, -1] == 0)
+        ):
+            profile[:-1, -1] = np.arange(1, len(profile))
+
         return profile
 
     def _linear_tf(self) -> tuple[np.ndarray, ...] | None:
@@ -475,7 +498,14 @@ class AnalysisPanel(Panel):
             warn(self, 'Please select a Vs profile first.')
             return None
 
-        return sr.linear_tf(self._profile_in_SI(), show_fig=False)
+        profile = self._profile_in_SI()
+        try:
+            check_data(profile, 'vs_profile', 'Vs profile')
+        except InputError as err:
+            warn(self, str(err))
+            return None
+
+        return sr.linear_tf(profile, show_fig=False)
 
     def _plot_linear_tf(self) -> None:
         results = self._linear_tf()
@@ -572,6 +602,12 @@ class AnalysisPanel(Panel):
         """
         return self._load_into('tau_max', path, 'tau_max')
 
+    def _forget_calculated(self, *attrs: str) -> None:
+        """Forget data calculated from an input that has been replaced."""
+        for attr in self._calculated.intersection(attrs):
+            setattr(self, attr, None)
+            self._calculated.remove(attr)
+
     def _load_into(self, attr: str, path: pathlib.Path, kind: Any) -> bool:
         try:
             data = load_matrix(path)
@@ -581,8 +617,10 @@ class AnalysisPanel(Panel):
             return False
 
         setattr(self, attr, data)
+        self._calculated.discard(attr)
         if attr == 'curve':
             self.curve_name = path.name
+            self._forget_calculated('G_param', 'xi_param')
 
         return True
 
@@ -643,7 +681,9 @@ class AnalysisPanel(Panel):
 
         def done(result: tuple[np.ndarray, list[Figure]]) -> None:
             params, figures = result
-            setattr(self, 'G_param' if which == 'G' else 'xi_param', params)
+            attr = 'G_param' if which == 'G' else 'xi_param'
+            setattr(self, attr, params)
+            self._calculated.add(attr)
             print('Fitted parameters:')
             print(params)
             for fig in figures:
@@ -674,8 +714,16 @@ class AnalysisPanel(Panel):
         ):
             return
 
-        su = an.shear_strength_from_profile(self._profile_in_SI())
+        profile = self._profile_in_SI()
+        try:
+            check_data(profile, 'vs_profile', 'Vs profile')
+        except InputError as err:
+            warn(self, str(err))
+            return
+
+        su = an.shear_strength_from_profile(profile)
         self.tau_max = su
+        self._calculated.add('tau_max')
         profile = np.column_stack((self.profile[:-1, 0], su / 1000))
         fig = plots.vs_profile_figure(profile, 'Shear strength')
         fig.axes[0].set_xlabel('Shear strength [kPa]')
@@ -838,7 +886,7 @@ class AnalysisPanel(Panel):
         )
         job = an.AnalysisJob(
             method=self.SPEC.method,
-            vs_profile=self.profile,
+            vs_profile=self._fill_material_numbers(self.profile),
             setting=setting,
             output_dir=self.output_dir,
             rho_factor=self.rho_unit.value(),
@@ -865,8 +913,10 @@ class AnalysisPanel(Panel):
                 param_name=self.SPEC.params or 'H2',
             )
 
+        # The last value (of the bedrock) is optional
         n_soil = len(self.profile) - 1
-        if self.SPEC.strength and np.size(self.tau_max) < n_soil:
+        n_tau = np.size(self.tau_max)
+        if self.SPEC.strength and n_tau not in {n_soil, n_soil + 1}:
             raise InputError(
                 'Number of layers in tau_max and in vs_profile should match.'
             )
@@ -898,7 +948,12 @@ class AnalysisPanel(Panel):
         if job is None:
             return None
 
-        job.output_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            job.output_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as err:
+            warn(self, f'Cannot create the output folder.\n{err}')
+            return None
+
         motions = list(self.motions)
         names = list(self.motion_names)
         parallel = self.SPEC.parallel_option and self.use_parallel.isChecked()
