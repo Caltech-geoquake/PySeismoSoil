@@ -883,6 +883,8 @@ def _get_curve_matrix(
                 strain_ = np.geomspace(
                     np.min(strain), np.max(strain), max_length
                 )
+            elif np.max(strain) == 0:  # a single point, at a strain of 0
+                strain_ = np.zeros(max_length)
             else:  # `np.geomspace()` cannot start at 0, so keep 0 separately
                 positive = strain[strain > 0]
                 strain_ = np.concatenate((

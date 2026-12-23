@@ -439,6 +439,18 @@ def test_get_curve_matrix__curves_of_different_lengths(
     assert np.allclose(curve_matrix, expected)
 
 
+@pytest.mark.parametrize('strain', [0.0, 0.01])
+def test_get_curve_matrix__shorter_curve_has_one_point(strain: float) -> None:
+    # There is nothing to interpolate, so the point is repeated
+    curves = Multiple_GGmax_Curves([
+        np.array([[0.0001, 1.0], [0.01, 0.9], [1.0, 0.2]]),
+        np.array([[strain, 0.95]]),
+    ])
+    curve_matrix = curves.get_curve_matrix()
+    assert curve_matrix.shape == (3, 8)
+    assert np.allclose(curve_matrix[:, 4:], [strain, 0.95, strain, 1.0])
+
+
 @pytest.mark.parametrize(
     'curves_class',
     [
