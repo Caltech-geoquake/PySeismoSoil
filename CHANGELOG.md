@@ -22,8 +22,10 @@
     transfer function that `linear_site_resp()` returns (and that
     `Linear_Simulation` keeps) can also have one more frequency, above the
     highest frequency of the input motion. This changes the output motions only
-    by rounding errors, except for very short input motions (such as 0.5 s)
-    (#98)
+    by rounding errors, except for input motions that have about 40 points or
+    fewer, or that are shorter than about twice the time that waves take to
+    travel through the soil (such as 0.5 s, or a few seconds for soil 1 km
+    deep) (#98)
   - `Ground_Motion()` now raises a `ValueError` when `unit` is a velocity unit
     ('m/s', 'cm/s') and `motion_type` is not 'veloc', or an acceleration unit
     ('m/s/s', 'cm/s/s', 'gal', 'g') and `motion_type` is not 'accel'. The units
