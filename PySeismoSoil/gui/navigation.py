@@ -11,12 +11,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypeVar
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from PySeismoSoil.gui.widgets import (
+    BackgroundTask,
     Console,
     FigureWindow,
+    ask,
     button,
     title_label,
 )
@@ -28,6 +30,10 @@ if TYPE_CHECKING:
 
 LONG_TITLE_LENGTH = 32  # titles longer than this use a smaller font
 LONG_TITLE_FONT_SIZE = 16
+CLOSE_QUESTION = (
+    'The calculation in this window is still running. Do you want to cancel '
+    'it and close the window?'
+)
 
 _REGISTRY: dict[str, type[QWidget]] = {}
 _OPEN_WINDOWS: list[QWidget] = []
@@ -75,6 +81,11 @@ def open_window(name: str, *, replace: QWidget | None = None) -> QWidget:
     """
     window = _REGISTRY[name]()
     _OPEN_WINDOWS.append(window)
+    # By default, Qt ignores the extra height that the labels with word wrap
+    # need, and squeezes the other widgets
+    size = window.sizeHint()
+    height = window.layout().totalHeightForWidth(size.width())
+    window.resize(size.expandedTo(QSize(0, height)))
     window.show()
     window.raise_()
     if replace is not None:
@@ -190,13 +201,22 @@ class Panel(QWidget):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """
-        Forget this panel when it is closed.
+        Forget this panel when it is closed (and cancel its running tasks).
 
         Parameters
         ----------
         event : QCloseEvent
             The close event.
         """
+        if BackgroundTask.running(self) and not ask(
+            self, CLOSE_QUESTION, default_yes=False
+        ):
+            event.ignore()
+            return
+
+        for task in BackgroundTask.running(self):
+            task.abandon()
+
         if self in _OPEN_WINDOWS:
             _OPEN_WINDOWS.remove(self)
 

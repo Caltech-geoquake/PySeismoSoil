@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 from typing import Literal
 
 import numpy as np
@@ -20,6 +21,7 @@ NUM_THICKNESS_VS_COLUMNS = 2
 NUM_CURVE_COLUMNS_PER_MATERIAL = 4
 NUM_MKZ_PARAM_ROWS = 4
 NUM_HH_PARAM_ROWS = 9
+MIN_PROFILE_ROWS = 2  # at least one soil layer, and the rock halfspace
 
 # Precision (significant digits) of the output files, as in MATLAB SeismoSoil
 PRECISION = 6
@@ -52,8 +54,10 @@ def load_matrix(path: str | pathlib.Path) -> np.ndarray:
     """
     Load a numeric data file (like MATLAB's ``importdata()``).
 
-    The numbers can be separated by spaces, tabs, or commas. Lines that are not
-    numeric (e.g., header lines) are skipped.
+    The numbers can be separated by spaces, tabs, or commas. Header lines
+    (i.e., lines of text before the data) and comments (after "#" or "%") are
+    skipped. Any other text is an error, because skipping a line in the middle
+    of the data would silently remove (for example) a soil layer.
 
     Parameters
     ----------
@@ -68,22 +72,30 @@ def load_matrix(path: str | pathlib.Path) -> np.ndarray:
     Raises
     ------
     InputError
-        When the file does not contain any numbers
+        When the file does not contain any numbers, or when a line of the data
+        is not numeric
     """
-    text = pathlib.Path(path).read_text(encoding='utf-8', errors='replace')
+    name = pathlib.Path(path).name
+    # "utf-8-sig" removes the byte order mark that some programs (e.g.,
+    # Notepad and Excel) add. Otherwise it is a part of the first number.
+    text = pathlib.Path(path).read_text(encoding='utf-8-sig', errors='replace')
     rows: list[list[float]] = []
-    for line in text.splitlines():
-        tokens = line.replace(',', ' ').split()
+    for i, line in enumerate(text.splitlines()):
+        tokens = re.split(r'[#%]', line)[0].replace(',', ' ').split()
         if not tokens:
             continue
 
         try:
             rows.append([float(tok) for tok in tokens])
-        except ValueError:
-            continue  # a header line, or a line with text
+        except ValueError as err:
+            n_numbers = len(_parse_floats(' '.join(tokens)))
+            if rows or n_numbers >= len(tokens) / 2:  # not a header line
+                raise InputError(
+                    f'Line {i + 1} of {name} is not numeric: "{line.strip()}"'
+                ) from err
 
     if not rows:
-        raise InputError(f'No numeric data in {pathlib.Path(path).name}.')
+        raise InputError(f'No numeric data in {name}.')
 
     n_col = max(len(row) for row in rows)
     data = np.full((len(rows), n_col), np.nan)
@@ -224,6 +236,9 @@ def read_peer_at2(path: str | pathlib.Path) -> tuple[float, np.ndarray]:
     values = []
     for line in lines[_PEER_NUM_HEADER_LINES:]:
         values.extend(_parse_floats(line))
+
+    if not values or not dt > 0:
+        raise InputError(f'{pathlib.Path(path).name} is not a PEER file.')
 
     return dt, np.array(values)
 
@@ -377,6 +392,12 @@ def _check_vs_profile(data: np.ndarray) -> str | None:
     if data.shape[1] != NUM_PROFILE_COLUMNS:
         return 'Data has incorrect number of columns. (Should be 5.)'
 
+    if data.shape[0] < MIN_PROFILE_ROWS:
+        return (
+            'Data has incorrect number of rows. (Should be at least 2: the '
+            'last row is the rock halfspace.)'
+        )
+
     if np.any(data[:-1, 0] <= 0):
         return (
             'Soil thickness has non-positive numbers between first and '
@@ -474,6 +495,29 @@ def check_consistency(
             raise InputError(
                 f'The "{param_name}" parameters do not have enough materials.'
             )
+
+
+def check_tau_max(vs_profile: np.ndarray, tau_max: np.ndarray) -> None:
+    """
+    Check that there is a shear strength for every soil layer.
+
+    Parameters
+    ----------
+    vs_profile : np.ndarray
+        The Vs profile (the last row is the bedrock).
+    tau_max : np.ndarray
+        The shear strength of every soil layer. The last value (of the bedrock)
+        is optional.
+
+    Raises
+    ------
+    InputError
+        When the number of values does not match the number of layers
+    """
+    if np.size(tau_max) not in {len(vs_profile) - 1, len(vs_profile)}:
+        raise InputError(
+            'Number of layers in tau_max and in vs_profile should match.'
+        )
 
 
 def format_duration(seconds: float) -> str:

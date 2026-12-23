@@ -6,8 +6,8 @@
   - A graphical user interface (`PySeismoSoil.gui`, written with PySide6) that
     replicates MATLAB SeismoSoil: input file preparation, linear / equivalent
     linear / nonlinear analyses, post processing, and the tools. Install it
-    with `pip install PySeismoSoil[gui]`, and start it with `seismosoil-gui` or
-    `python -m PySeismoSoil.gui`
+    with `pip install "PySeismoSoil[gui]"`, and start it with `seismosoil-gui`
+    or `python -m PySeismoSoil.gui`
   - `helper_time_domain.time_domain_site_response()`: time-domain site response
     with the linear, elastic-perfectly-plastic (EPP), H2, H4, and HH models. It
     is a Python port (compiled with `numba`) of the time-domain solvers of

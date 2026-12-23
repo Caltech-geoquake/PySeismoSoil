@@ -13,7 +13,7 @@ from matplotlib.backends.backend_qtagg import (
     FigureCanvasQTAgg,
     NavigationToolbar2QT,
 )
-from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont, QTextCursor
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -122,6 +122,9 @@ def button(
         The button.
     """
     btn = QPushButton(text)
+    # On macOS, a button does not take the focus on click by default. Then the
+    # text that the user is still editing would not be used by ``slot``.
+    btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
     btn.clicked.connect(lambda *_: slot())
     if tooltip:
         btn.setToolTip(tooltip)
@@ -267,6 +270,33 @@ def warn(parent: QWidget | None, text: str, title: str = 'Warning') -> None:
         Title of the message box.
     """
     QMessageBox.warning(parent, title, text)
+
+
+def show_error(parent: QWidget | None, text: str, details: str) -> QMessageBox:
+    """
+    Show an error message, without waiting until the user closes it.
+
+    Parameters
+    ----------
+    parent : QWidget | None
+        The parent window.
+    text : str
+        The message.
+    details : str
+        The details (e.g., the traceback).
+
+    Returns
+    -------
+    QMessageBox
+        The message box. Keep a reference to it if it does not have a parent.
+    """
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.Critical)
+    box.setWindowTitle('Error')
+    box.setText(text)
+    box.setDetailedText(details)
+    box.open()
+    return box
 
 
 def ask(
@@ -459,7 +489,12 @@ class _TeeStream:
 
     def write(self, text: str) -> int:
         if self._original is not None:
-            self._original.write(text)
+            try:
+                self._original.write(text)
+            except UnicodeEncodeError:  # e.g., a path with Chinese characters
+                encoding = self._original.encoding
+                data = text.encode(encoding, errors='backslashreplace')
+                self._original.write(data.decode(encoding))
 
         if text:
             self._emitter.text_written.emit(text)
@@ -746,16 +781,21 @@ class _Worker(QObject):
                 f'{type(err).__name__}: {err}', traceback.format_exc()
             )
         else:
-            self.finished.emit(result)
+            if self.context.cancelled:
+                self.cancelled.emit()
+            else:
+                self.finished.emit(result)
 
 
 class BackgroundTask(QObject):
     """
     Run a function in a background thread, with a progress dialog.
 
-    The GUI stays responsive while the function runs. The function receives a
-    ``TaskContext``. ``on_done`` (if not ``None``) is called in the GUI thread
-    with the return value of the function.
+    The GUI stays responsive while the function runs, but the window that
+    starts the task is disabled (so that the inputs cannot change, and the task
+    cannot be started twice). The function receives a ``TaskContext``.
+    ``on_done`` (if not ``None``) is called in the GUI thread with the return
+    value of the function.
 
     Parameters
     ----------
@@ -782,8 +822,10 @@ class BackgroundTask(QObject):
             title: str = 'Calculating',
             message: str = RUNNING_MESSAGE,
     ) -> None:
-        super().__init__(parent)
-        self._parent = parent
+        # Without a Qt parent, because a running thread must not be deleted
+        # when the window is closed (it is kept in ``_running`` instead)
+        super().__init__()
+        self.window: QWidget | None = parent
         self._on_done = on_done
         self._message = message
         self._thread = QThread()
@@ -799,7 +841,9 @@ class BackgroundTask(QObject):
         self.dialog.setMinimumDuration(0)
         self.dialog.setAutoClose(False)
         self.dialog.setAutoReset(False)
-        self.dialog.canceled.connect(self._worker.context.cancel)
+        self._cancel_button = QPushButton('Cancel')
+        self.dialog.setCancelButton(self._cancel_button)
+        self.dialog.canceled.connect(self._cancel)
         self.result: Any = None
         self.error: str | None = None
         self.done = False
@@ -814,23 +858,57 @@ class BackgroundTask(QObject):
             This task.
         """
         BackgroundTask._running.append(self)
+        self.window.setEnabled(False)
+        self.dialog.setEnabled(True)  # it is a child of the disabled window
         self.dialog.setValue(0)
         self.dialog.show()
         self._thread.start()
         return self
 
+    def _cancel(self) -> None:
+        self._worker.context.cancel()
+        # Qt hides the dialog now, but the task only stops at its next progress
+        # report. Show the dialog until then.
+        QTimer.singleShot(0, self._show_cancelling)
+
+    def _show_cancelling(self) -> None:
+        if not self.done and self.window is not None:
+            self.dialog.setLabelText('Cancelling...')
+            self._cancel_button.setEnabled(False)
+            self.dialog.show()
+
+    def abandon(self) -> None:
+        """Cancel the task because its window closes (don't use it again)."""
+        self._worker.context.cancel()
+        if self.window is not None:
+            self.dialog.hide()
+
+        self.window = None
+        self._on_done = None
+
+    def wait(self) -> None:
+        """Wait until the thread of this task finishes."""
+        self._thread.quit()
+        self._thread.wait()
+
     def _on_progress(self, fraction: float, message: str) -> None:
+        if self._worker.context.cancelled:
+            return
+
         self.dialog.setValue(round(fraction * 1000))
         text = f'{self._message}\n\n{message}' if message else self._message
         self.dialog.setLabelText(text)
 
     def _cleanup(self) -> None:
-        self._thread.quit()
-        self._thread.wait()
-        self.dialog.close()
+        self.wait()
         self.done = True
         if self in BackgroundTask._running:
             BackgroundTask._running.remove(self)
+
+        if self.window is not None:
+            self.dialog.hide()
+            self.dialog.deleteLater()
+            self.window.setEnabled(True)
 
     def _on_finished(self, result: object) -> None:
         self.result = result
@@ -842,25 +920,41 @@ class BackgroundTask(QObject):
         self.error = message
         self._cleanup()
         print(details, file=sys.stderr)
-        box = QMessageBox(self._parent)
-        box.setIcon(QMessageBox.Icon.Critical)
-        box.setWindowTitle('Error')
-        box.setText(message)
-        box.setDetailedText(details)
-        box.open()
+        if self.window is not None:
+            show_error(self.window, message, details)
 
     def _on_cancelled(self) -> None:
         self._cleanup()
         print('Cancelled by the user.')
 
     @classmethod
-    def running(cls) -> list[BackgroundTask]:
+    def running(cls, window: QWidget | None = None) -> list[BackgroundTask]:
         """
         Return the tasks that are running.
+
+        Parameters
+        ----------
+        window : QWidget | None, default=None
+            If not ``None``, only return the tasks that this window started.
 
         Returns
         -------
         list[BackgroundTask]
             The tasks.
         """
-        return list(cls._running)
+        return [
+            task
+            for task in cls._running
+            if window is None or task.window is window
+        ]
+
+    @classmethod
+    def stop_all(cls) -> None:
+        """Cancel all the tasks, and wait until their threads finish."""
+        tasks = cls.running()
+        for task in tasks:
+            task.abandon()
+
+        for task in tasks:
+            task.wait()
+            cls._running.remove(task)

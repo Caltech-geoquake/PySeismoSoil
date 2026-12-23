@@ -7,14 +7,22 @@ import sys
 
 import numpy as np
 import pytest
+from PIL import Image
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-# Skip these tests if PySide6 (or a system library that it needs) is missing
+# Skip these tests if PySide6 is not installed. (If only a system library that
+# it needs is missing, recent versions of pytest raise an error instead.)
 pytest.importorskip('PySide6.QtWidgets')
 pytest.importorskip('pytestqt')
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QApplication,
+    QFileDialog,
+    QMessageBox,
+)
 from pytestqt.qtbot import QtBot
 
 from PySeismoSoil.gui import analyses as an
@@ -25,8 +33,10 @@ from PySeismoSoil.gui.widgets import (
     BackgroundTask,
     Console,
     FigureWindow,
+    button,
 )
 from PySeismoSoil.gui.windows.analysis import AnalysisPanel
+from PySeismoSoil.gui.windows.post_processing import frame_schedule
 
 f_dir = pathlib.Path(__file__).parent / 'files'
 TIMEOUT_MS = 300_000
@@ -139,6 +149,20 @@ def test_all_windows_open(gui: Dialogs) -> None:
 
 
 @pytest.mark.usefixtures('gui')
+def test_buttons_are_not_squeezed(qapp: QApplication) -> None:
+    for name in navigation.registered_names():
+        window = navigation.open_window(name)
+        qapp.processEvents()
+        for btn in window.findChildren(QAbstractButton):
+            if btn.isVisible():
+                assert btn.height() >= btn.minimumSizeHint().height(), (
+                    f'{name}: {btn.text()}'
+                )
+
+        window.close()
+
+
+@pytest.mark.usefixtures('gui')
 def test_navigation() -> None:
     main = navigation.open_window('main')
     tools = main.open_sub_panel('tools')
@@ -161,6 +185,21 @@ def test_console(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
     qtbot.waitUntil(lambda: 'hello console' in console.text())
     console.clear()
     assert console.text() == ''
+
+
+def test_console__stdout_cannot_encode_the_text(
+        qapp: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = std_io.BytesIO()  # e.g., redirected to a file on Windows
+    stdout = std_io.TextIOWrapper(raw, encoding='cp1252', write_through=True)
+    monkeypatch.setattr(sys, 'stdout', stdout)
+    console = Console.instance()
+    console.redirect_std_streams()
+    console.clear()
+    print('profile_\u5730.txt')
+    qapp.processEvents()
+    assert console.text() == 'profile_\u5730.txt\n'
+    assert b'profile_\\u5730.txt' in raw.getvalue()
 
 
 # ----------------------------------------------------------------------------
@@ -220,6 +259,57 @@ def test_analysis_parallel_runs(qtbot: QtBot, tmp_path: pathlib.Path) -> None:
     assert np.allclose(results[0], results[2])
 
 
+def test_analysis_window_is_disabled_while_running(
+        gui: Dialogs, qtbot: QtBot, tmp_path: pathlib.Path
+) -> None:
+    window = navigation.open_window('analysis_nl_hh')
+    _setup_hh(window, tmp_path)
+    task = window.start()
+    assert not window.isEnabled()  # so the user cannot start it twice
+    assert task.dialog.isEnabled()
+    task.dialog.canceled.emit()  # the "Cancel" button
+    _wait(qtbot, task)
+    assert window.isEnabled()
+    assert 'Simulation finished' not in gui.text()
+
+
+def test_close_window_while_running(
+        gui: Dialogs, qtbot: QtBot, tmp_path: pathlib.Path
+) -> None:
+    window = navigation.open_window('analysis_nl_hh')
+    _setup_hh(window, tmp_path)
+    task = window.start()
+    gui.answer = QMessageBox.StandardButton.No
+    assert not window.close()
+    assert 'still running' in gui.text()
+    assert not task.done
+    gui.answer = QMessageBox.StandardButton.Yes
+    assert window.close()
+    qtbot.waitUntil(lambda: task.done, timeout=TIMEOUT_MS)
+    assert BackgroundTask.running() == []
+    assert 'Simulation finished' not in gui.text()
+
+
+@pytest.mark.usefixtures('gui')
+def test_stop_all_tasks(tmp_path: pathlib.Path) -> None:
+    window = navigation.open_window('analysis_nl_hh')
+    _setup_hh(window, tmp_path)
+    task = window.start()
+    BackgroundTask.stop_all()  # when the application quits
+    assert BackgroundTask.running() == []
+    assert not task._thread.isRunning()
+
+
+def test_unexpected_exception_is_shown(
+        gui: Dialogs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, 'excepthook', gui_app.ExceptionHook())
+    button('Fail', lambda: int('a')).click()
+    assert gui.messages == [
+        "ValueError: invalid literal for int() with base 10: 'a'"
+    ]
+
+
 def test_analysis_incomplete_steps(gui: Dialogs) -> None:
     window = navigation.open_window('analysis_nl_h4')
     assert window.start() is None
@@ -272,6 +362,102 @@ def test_analysis_damping_in_percent(
     window.output_dir = tmp_path / 'out'
     _wait(qtbot, window.start())
     assert (tmp_path / 'out' / 'm' / 'm_linear_TF.txt').exists()
+
+
+@pytest.mark.usefixtures('gui')
+@pytest.mark.parametrize(
+    'name', ['analysis_linear_fd', 'analysis_linear_td', 'analysis_nl_epp']
+)
+def test_analysis_without_material_numbers(
+        qtbot: QtBot, tmp_path: pathlib.Path, name: str
+) -> None:
+    profile = load_matrix(f_dir / 'profile_FKSH14.txt')
+    profile[:, 4] = 0  # as "Vs Profile Generator" saves blank cells
+    save_matrix(tmp_path / 'profile.txt', profile)
+    window = navigation.open_window(name)
+    window.load_profile(tmp_path / 'profile.txt')
+    if name == 'analysis_nl_epp':
+        window._calc_tau_max()
+
+    window.load_motions([_short_motion(tmp_path, 'm.txt')])
+    window.output_dir = tmp_path / 'out'
+    _wait(qtbot, window.start())
+    result = load_matrix(tmp_path / 'out' / 'm' / 'm_accel_on_surface.txt')
+    assert np.all(np.isfinite(result))
+
+
+def test_output_folder(gui: Dialogs, tmp_path: pathlib.Path) -> None:
+    window = navigation.open_window('analysis_linear_fd')
+    window.load_profile(f_dir / 'profile_FKSH14.txt')
+    gui.directory = str(tmp_path)
+    window._select_output_dir()
+    # The user leaves the text field of the profile name without changing it
+    window.profile_name_edit.editingFinished.emit()
+    assert window.output_dir == tmp_path
+    window.profile_name_edit.setText('Site_2')
+    window.profile_name_edit.editingFinished.emit()
+    assert window.output_dir.name.startswith('Site_2_')
+
+
+def test_output_folder__cannot_be_created(
+        gui: Dialogs, tmp_path: pathlib.Path
+) -> None:
+    window = navigation.open_window('analysis_linear_fd')
+    window.load_profile(f_dir / 'profile_FKSH14.txt')
+    motion_path = _short_motion(tmp_path, 'm.txt')
+    window.load_motions([motion_path])
+    window.output_dir = motion_path / 'out'  # inside a file
+    assert window.start() is None
+    assert 'Cannot create the output folder' in gui.text()
+
+
+def test_calculated_inputs_are_not_used_with_another_file(
+        gui: Dialogs, qtbot: QtBot, tmp_path: pathlib.Path
+) -> None:
+    profile_path = f_dir / 'profile_FKSH14.txt'
+    curve_path = f_dir / 'curve_FKSH14.txt'
+    epp = navigation.open_window('analysis_nl_epp')
+    epp.load_profile(profile_path)
+    epp._calc_tau_max()
+    epp.load_profile(profile_path)
+    assert epp.tau_max is None
+    epp._calc_tau_max()
+    save_matrix(tmp_path / 'Tau_max.txt', epp.tau_max)
+    epp.load_tau_max(tmp_path / 'Tau_max.txt')
+    epp.load_profile(profile_path)
+    assert epp.tau_max is not None  # it came from a file
+    epp.tau_max = epp.tau_max[:2]
+    epp.load_motions([_short_motion(tmp_path, 'm.txt')])
+    assert epp.start() is None
+    assert 'Number of layers in tau_max' in gui.text()
+
+    h2 = navigation.open_window('analysis_nl_h2')
+    h2.load_curve(curve_path)
+    h2._fit_params('G')
+    _wait_all(qtbot)
+    assert h2.G_param is not None
+    h2.load_curve(curve_path)
+    assert h2.G_param is None
+
+
+def test_linear_tf_buttons__invalid_profile(
+        gui: Dialogs, tmp_path: pathlib.Path
+) -> None:
+    profile = load_matrix(f_dir / 'profile_FKSH14.txt')
+    profile[1, 1] = 0
+    save_matrix(tmp_path / 'profile.txt', profile)
+    window = navigation.open_window('analysis_linear_fd')
+    window.load_profile(tmp_path / 'profile.txt')
+    gui.messages.clear()
+    window._plot_linear_tf()
+    assert 'non-positive' in gui.text()
+
+
+@pytest.mark.usefixtures('gui')
+def test_buttons_take_the_focus() -> None:
+    # Otherwise (on macOS) the text being edited is not used
+    window = navigation.open_window('analysis_linear_fd')
+    assert window.start_button.focusPolicy() == Qt.FocusPolicy.StrongFocus
 
 
 def test_linear_tf_buttons(gui: Dialogs, tmp_path: pathlib.Path) -> None:
@@ -382,6 +568,55 @@ def test_vs_profile_generator(gui: Dialogs, tmp_path: pathlib.Path) -> None:
     assert np.isclose(window.profile()[0, 3], 18.0 * 1000 / 9.81)
 
 
+@pytest.mark.usefixtures('gui')
+def test_vs_profile_generator__typing_the_number_of_layers(
+        qtbot: QtBot,
+) -> None:
+    window = navigation.open_window('vs_profile_generator')
+    for row in range(5):
+        window.set_cell(row, 0, 10 + row)
+
+    window.n_layers.selectAll()
+    qtbot.keyClicks(window.n_layers, '12')  # not first 1 row, then 12 rows
+    qtbot.keyClick(window.n_layers, Qt.Key.Key_Return)
+    assert window.soil_table.rowCount() == 12
+    assert window.soil_table.item(4, 0).text() == '14'
+
+
+def test_vs_profile_generator__blank_cells(
+        gui: Dialogs, tmp_path: pathlib.Path
+) -> None:
+    window = navigation.open_window('vs_profile_generator')
+    window.n_layers.setValue(1)
+    for col, value in enumerate((5, 200, 2, 1800)):
+        window.set_cell(0, col, value)
+        if col > 0:
+            window.set_cell(0, col, value, rock=True)
+
+    path = tmp_path / 'profile.txt'
+    gui.save_name = str(path)
+    window._save()  # the material numbers are optional
+    assert path.exists()
+    assert not gui.messages
+    path.unlink()
+    window.soil_table.setItem(0, 1, None)  # no Vs
+    gui.answer = QMessageBox.StandardButton.No
+    window._save()
+    assert 'Save it anyway?' in gui.text()
+    assert not path.exists()
+
+
+@pytest.mark.parametrize('text', ['abc', '-5', 'nan', 'inf'])
+def test_modulus_damping__invalid_PI(
+        gui: Dialogs, tmp_path: pathlib.Path, text: str
+) -> None:
+    window = navigation.open_window('modulus_damping')
+    window.load_profile(_copy('profile_FKSH14.txt', tmp_path))
+    window.PI_edit.setText(text)
+    assert window.calculate_curves() is None
+    assert 'Plasticity index should be' in gui.text()
+
+
 def test_modulus_damping_and_fitting(
         gui: Dialogs, qtbot: QtBot, tmp_path: pathlib.Path
 ) -> None:
@@ -429,6 +664,44 @@ def test_hh_g_fit(gui: Dialogs, qtbot: QtBot, tmp_path: pathlib.Path) -> None:
     window.source.set_index(1)  # from a "curve" file
     assert window.calculate() is None
     assert 'choose a "curve" file' in gui.text()
+    window.source.set_index(0)
+    window.strength_source.set_index(1)  # from a "Tau_max" file
+    window.tau_max = np.ones(7)  # of another profile
+    assert window.calculate() is None
+    assert 'Number of layers in tau_max' in gui.text()
+
+
+@pytest.mark.usefixtures('gui')
+def test_hh_g_fit__show_figures_without_saving(
+        qtbot: QtBot, tmp_path: pathlib.Path
+) -> None:
+    window = navigation.open_window('hh_g_fit')
+    window.load_profile(_copy('profile_FKSH14.txt', tmp_path))
+    window.save_fig.setChecked(False)
+    window.show_fig.setChecked(True)
+    n_figs = len(FigureWindow.open_windows())
+    _wait(qtbot, window.calculate())
+    assert len(FigureWindow.open_windows()) == n_figs + 5  # 5 layers
+    assert not list(tmp_path.rglob('*.png'))
+
+
+def test_hh_g_fit__cancel(
+        gui: Dialogs,
+        qtbot: QtBot,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+) -> None:
+    def fit(*_: object, **__: object) -> np.ndarray:
+        # The user clicks "Cancel" during the calculation
+        BackgroundTask.running()[0]._worker.context.cancel()
+        return np.ones((9, 5))
+
+    monkeypatch.setattr(an, 'fit_HH_G', fit)
+    window = navigation.open_window('hh_g_fit')
+    window.load_profile(_copy('profile_FKSH14.txt', tmp_path))
+    _wait(qtbot, window.calculate())
+    assert not list(tmp_path.glob('HH_G*.txt'))
+    assert 'saved as' not in gui.text()
 
 
 @pytest.mark.usefixtures('gui')
@@ -477,9 +750,39 @@ def test_post_processing(
     movie = window.view_movie(save=True)
     assert movie is not None
     _wait_all(qtbot)
-    assert (tmp_path / 'quake' / 'quake.gif').exists()
+    with Image.open(tmp_path / 'quake' / 'quake.gif') as gif:
+        n_frames = gif.n_frames
+        delay_ms = gif.info['duration']
+
+    assert delay_ms == 20
+    # The record is 3 sec long, and the movie is 10 times faster
+    assert np.isclose(n_frames * delay_ms / 1000, 0.3)
     window.speed.setText('-1')
     assert window.view_movie(save=False) is None
+
+
+@pytest.mark.parametrize('ext', ['.txt', '.csv'])
+def test_post_processing__results_of_any_text_file(
+        gui: Dialogs, tmp_path: pathlib.Path, ext: str
+) -> None:
+    # The results have the same file extension as the input motion
+    (tmp_path / 'a_accelerations.png').touch()
+    save_matrix(tmp_path / f'a_time_history_strain{ext}', np.eye(3))
+    save_matrix(tmp_path / f'a_time_history_stress{ext}', np.eye(3))
+    save_matrix(tmp_path / f'a_re-discretized_profile{ext}', np.ones((4, 5)))
+    window = navigation.open_window('post_processing')
+    window.set_results_dir(tmp_path)
+    assert len(window.plot_loops(save=False)) == 1
+    assert not gui.messages
+
+
+@pytest.mark.parametrize('dt', [0.005, 0.01, 0.02, 0.03, 0.05])
+@pytest.mark.parametrize('speed', [1, 20])
+def test_frame_schedule(dt: float, speed: int) -> None:
+    step, delay_ms = frame_schedule(dt, speed)
+    assert delay_ms >= 20  # a shorter delay is shown as 100 ms
+    assert delay_ms % 10 == 0
+    assert np.isclose(step * dt / (delay_ms / 1000), speed)
 
 
 # ----------------------------------------------------------------------------
@@ -661,3 +964,85 @@ def test_gof_tool(gui: Dialogs, tmp_path: pathlib.Path) -> None:
     assert 'Warning: f_min value is invalid' not in gui.text()
     window.simu_path.setText(str(tmp_path / 'missing.txt'))
     assert window.calculate() is None
+
+
+@pytest.mark.parametrize(
+    ('name', 'field', 'value', 'message'),
+    [
+        ('tool_baseline_correction', 'cutoff', '0', 'should be positive'),
+        ('tool_response_spectra', 'damping', '100', 'out of range'),
+        ('tool_response_spectra', 'damping', 'nan', 'out of range'),
+        ('tool_response_spectra', 'max_period', 'inf', 'out of range'),
+    ],
+)
+def test_tools__invalid_parameters(
+        gui: Dialogs,
+        tmp_path: pathlib.Path,
+        name: str,
+        field: str,
+        value: str,
+        message: str,
+) -> None:
+    window = navigation.open_window(name)
+    window.load_files([_short_motion(tmp_path, 'm.txt')])
+    getattr(window, field).setText(value)
+    n_figs = _figure_count()
+    window.run(selected=False)
+    assert message in gui.text()
+    assert _figure_count() == n_figs
+
+
+@pytest.mark.parametrize(
+    ('name', 'output'),
+    [
+        ('tool_unit_converter', 'm_in_SI.txt'),
+        ('tool_baseline_correction', 'm_baseline_corrected.txt'),
+    ],
+)
+def test_tools__cannot_save(
+        gui: Dialogs, tmp_path: pathlib.Path, name: str, output: str
+) -> None:
+    window = navigation.open_window(name)
+    window.load_files([_short_motion(tmp_path, 'm.txt')])
+    (tmp_path / output).mkdir()  # so the file cannot be saved
+    window.run(selected=False, save=True)
+    assert output in gui.text()
+
+
+def test_deconvolution_tool__invalid_inputs(
+        gui: Dialogs, tmp_path: pathlib.Path
+) -> None:
+    window = navigation.open_window('tool_deconvolution')
+    good = _short_motion(tmp_path, 'good.txt')
+    bad = tmp_path / 'bad.txt'
+    save_matrix(bad, np.ones((5, 3)))
+    window.set_motions([bad, good])
+    assert 'bad.txt has incorrect number of columns' in gui.text()
+    assert window.motion_paths == [good]
+    for edit, value in (
+        (window.thickness, '30'),
+        (window.vs, '500'),
+        (window.density, '2000'),
+        (window.damping, '0'),
+    ):
+        edit.setText(value)
+
+    assert window.calculate() == []
+    assert 'non-positive' in gui.text()
+    window.damping.setText('2')
+    assert window.calculate() == [tmp_path / 'good_deconvolved.txt']
+
+
+def test_gof_tool__invalid_inputs(
+        gui: Dialogs, tmp_path: pathlib.Path
+) -> None:
+    window = navigation.open_window('tool_gof_score')
+    assert window.calculate() is None
+    assert 'Please select both motions' in gui.text()
+    motion_path = str(_short_motion(tmp_path, 'm.txt'))
+    window.meas_path.setText(motion_path)
+    window.simu_path.setText(motion_path)
+    window.fmin.setText('5')
+    window.fmax.setText('1')
+    assert window.calculate() is None
+    assert 'F_max should be higher' in gui.text()

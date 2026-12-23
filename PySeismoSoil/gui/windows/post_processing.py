@@ -40,7 +40,33 @@ ACCEL_FIGURE_SUFFIX = '_accelerations.png'
 LOOPS_FOLDER = 'Stress strain loops'
 DEFAULT_SPEED = 20
 DEFAULT_SUBPLOTS = 20
-MIN_FRAME_INTERVAL_MS = 1
+# Web browsers and image viewers slow down GIF files with shorter delays
+MIN_FRAME_DELAY_MS = 20
+GIF_DELAY_UNIT_MS = 10  # the delays in a GIF file are multiples of this
+
+
+def frame_schedule(dt: float, speed: int) -> tuple[int, int]:
+    """
+    Choose which time steps to show in the animation, and for how long.
+
+    Parameters
+    ----------
+    dt : float
+        The time step of the results (sec).
+    speed : int
+        How many times faster than reality the animation is.
+
+    Returns
+    -------
+    tuple[int, int]
+        The number of time steps between two frames, and the delay between them
+        (ms).
+    """
+    delay_ms = max(
+        MIN_FRAME_DELAY_MS,
+        GIF_DELAY_UNIT_MS * round(dt * 1000 / GIF_DELAY_UNIT_MS),
+    )
+    return max(1, round(speed * delay_ms / 1000 / dt)), delay_ms
 
 
 @register('post_processing')
@@ -137,9 +163,9 @@ class PostProcessingPanel(Panel):
             self.set_results_dir(path)
 
     def _result(self, key: str) -> np.ndarray:
-        for ext in ('.txt', '.dat'):
-            path = self.results_dir / f'{self.event_name}_{key}{ext}'
-            if path.exists():
+        # The results have the same file extension as the input motion
+        for path in sorted(self.results_dir.iterdir()):
+            if path.stem == f'{self.event_name}_{key}':
                 return load_matrix(path)
 
         raise InputError(f'Cannot find the "{key}" file of the results.')
@@ -147,7 +173,7 @@ class PostProcessingPanel(Panel):
     def _positive_int(self, edit: QLineEdit, what: str) -> int | None:
         try:
             value = int(float(edit.text()))
-        except ValueError:
+        except (ValueError, OverflowError):
             value = 0
 
         if value <= 0:
@@ -246,8 +272,8 @@ class PostProcessingPanel(Panel):
             displ=displ, depth=depth, surface_accel=surface
         )
         window = show_figure(fig, 'Ground displacement animation')
-        dt = surface[1, 0] - surface[0, 0]
-        frames = iter(range(0, len(displ), speed))
+        step, delay_ms = frame_schedule(surface[1, 0] - surface[0, 0], speed)
+        frames = iter(range(0, len(displ), step))
         timer = QTimer(window)
 
         def next_frame() -> None:
@@ -260,7 +286,7 @@ class PostProcessingPanel(Panel):
             window.canvas.draw_idle()
 
         timer.timeout.connect(next_frame)
-        timer.start(max(MIN_FRAME_INTERVAL_MS, round(dt * 1000)))
+        timer.start(delay_ms)
         self._timer = timer
         if save:
             self._save_movie(displ, depth, surface, speed)
@@ -275,18 +301,19 @@ class PostProcessingPanel(Panel):
             speed: int,
     ) -> BackgroundTask:
         path = self.results_dir / f'{self.event_name}.gif'
-        dt = surface[1, 0] - surface[0, 0]
+        step, delay_ms = frame_schedule(surface[1, 0] - surface[0, 0], speed)
 
         def task(ctx: TaskContext) -> pathlib.Path:
             fig, update = plots.movie_figure(
                 displ=displ, depth=depth, surface_accel=surface
             )
             FigureCanvasAgg(fig)
-            frames = list(range(0, len(displ), speed))
+            frames = list(range(0, len(displ), step))
             animation = FuncAnimation(
                 fig, lambda k: update(k, speed), frames=frames, blit=False
             )
-            fps = max(1, round(1 / dt))
+            # PillowWriter rounds the delay (1000 / fps) down to an integer
+            fps = 1000 / (delay_ms + 0.5)
             animation.save(
                 str(path),
                 writer=PillowWriter(fps=fps),
