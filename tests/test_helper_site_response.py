@@ -378,6 +378,30 @@ def test_amplify_motion__tf_up_to_the_Nyquist_frequency(n: int) -> None:
     assert np.allclose(motion_out[:, 1], accel * (1.0 + f0), atol=1e-9, rtol=0)
 
 
+def test_amplify_motion__tf_extrapolated_to_0_Hz() -> None:
+    # A transfer function that delays the motion by 0.1 sec, but does not
+    # cover the two lowest FFT bins (0 Hz and `df`). It is extrapolated to
+    # 0 Hz with no phase shift there, so the phase at `df` is right, too.
+    dt = 0.01
+    n = 1000
+    df = 1 / (n * dt)
+    delay = 0.1
+    time = np.arange(n) * dt
+
+    freq = np.linspace(2 * df, 60, num=6001)
+    amp = np.ones_like(freq)
+    phase = -2 * np.pi * freq * delay
+
+    motion_out = sr.amplify_motion(
+        np.column_stack((time, np.cos(2 * np.pi * df * time))),
+        (freq, (amp, phase)),
+        extrap_tf=True,
+    )[0]
+
+    accel_out_bench = np.cos(2 * np.pi * df * (time - delay))
+    assert np.allclose(motion_out[:, 1], accel_out_bench, atol=1e-9, rtol=0)
+
+
 @pytest.mark.parametrize(
     'n',
     [

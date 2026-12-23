@@ -1632,10 +1632,10 @@ def amplify_motion(  # noqa: PLR0915
             # extrapolate phase knowing that it is a straight line in general:
             phase_ss = np.append(phase_ss, phase_slope * fmax)
 
-        # `f_array` does not cover fmin (i.e., `df`). (At 0 Hz, which is
-        # below `df`, `np.interp()` then uses the value at `df`, i.e., 1.0.)
+        # `f_array` does not cover the lowest nonzero FFT bin (`df`): add
+        # 0 Hz (the 0th FFT bin), with no amplification and no phase shift
         if np.min(f_array) > df:
-            f_array = np.append(df, f_array)
+            f_array = np.append(0.0, f_array)
             amp_ss = np.append(1.0, amp_ss)
             phase_ss = np.append(0.0, phase_ss)
     else:
