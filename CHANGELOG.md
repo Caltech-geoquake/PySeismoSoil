@@ -72,7 +72,9 @@
     `strain_unit='1'` reading `min_strain` and `max_strain` in unit 1 instead
     of %, so the default range (1e-4 to 10) gave a strain array from 0.01% to
     1000%, and the curve was cut off at small strains and flat at large
-    strains. The data is now converted to % before it is interpolated (related
+    strains. The data is now converted to % before it is interpolated. Code
+    that passes `min_strain` and `max_strain` in unit 1 to get the right range
+    (e.g., 1e-6 and 0.1) needs to pass them in % instead (1e-4 and 10) (related
     to #85)
   - `helper_hh_model.fit_HH_x_single_layer()` and
     `helper_mkz_model.fit_H4_x_single_layer()` subtracting the initial damping
