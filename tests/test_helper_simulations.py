@@ -144,6 +144,21 @@ def test_equiv_linear_freq_dependent__constant_effective_strain(
     assert np.allclose(fd_eql[10], eql[10], rtol=0.02)  # max strain & stress
 
 
+@pytest.mark.parametrize(
+    ('max_iter', 'message'),
+    [(20, 'Convergence achieved'), (3, 'Not converged after 3 iterations')],
+)
+def test_equiv_linear_freq_dependent__convergence_message(
+        max_iter: int, message: str, capsys: pytest.CaptureFixture
+) -> None:
+    profile = np.genfromtxt(f_dir / 'profile_FKSH14.txt')
+    curve = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
+    sim.equiv_linear_freq_dependent(
+        profile, _scaled_motion(3.0), curve, max_iter=max_iter
+    )
+    assert message in capsys.readouterr().out
+
+
 def test_ka02_strain_shape() -> None:
     freq = np.linspace(0, 25, 1001)
     spectrum = np.exp(-freq / 3.0) + 1e-3

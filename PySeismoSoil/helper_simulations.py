@@ -473,7 +473,7 @@ def equiv_linear_freq_dependent(
         boundary: Literal['elastic', 'rigid'] = 'elastic',
         tol: float = 0.075,
         R_gamma: float = 0.65,
-        max_iter: int = 10,
+        max_iter: int = 20,
         *,
         verbose: bool = True,
 ) -> tuple[np.ndarray, ...]:
@@ -510,8 +510,10 @@ def equiv_linear_freq_dependent(
     R_gamma : float, default=0.65
         Ratio of the effective strain (at the low frequencies) to the maximum
         strain in the strain time history.
-    max_iter : int, default=10
-        Maximum number of iteration to run.
+    max_iter : int, default=20
+        Maximum number of iterations to run. (The default is larger than that
+        of ``equiv_linear()``, because the under-relaxation of the effective
+        strains slows down the convergence.)
     verbose : bool, default=True
         Whether to show the iteration progress on the console.
 
@@ -617,6 +619,9 @@ def equiv_linear_freq_dependent(
                 print('---------- Convergence achieved ---------------')
 
             break
+    else:
+        if verbose:
+            print(f'----- Not converged after {max_iter} iterations -----')
 
     # The response with the final modulus and damping
     H, accel_out, veloc, displ, strain = _freq_dependent_response(
