@@ -43,6 +43,114 @@ def test_init() -> None:
     assert np.allclose(damping_data, damping_bench)
 
 
+CurveInUnit1Case = tuple[type[Curve], dict[str, str], slice, list[float]]
+
+
+# A curve class, its arguments for data in unit 1, the columns of
+# "curve_FKSH14.txt" (data in %) to use, and the factors from unit 1 to %
+@pytest.fixture(
+    params=[
+        pytest.param(
+            (Curve, {'strain_unit': '1'}, slice(0, 2), [100, 1]), id='Curve'
+        ),
+        pytest.param(
+            (GGmax_Curve, {'strain_unit': '1'}, slice(0, 2), [100, 1]),
+            id='GGmax_Curve',
+        ),
+        pytest.param(
+            (
+                Damping_Curve,
+                {'strain_unit': '1', 'damping_unit': '1'},
+                slice(2, 4),
+                [100, 100],
+            ),
+            id='Damping_Curve',
+        ),
+    ],
+)
+def curve_in_unit_1_case(request: pytest.FixtureRequest) -> CurveInUnit1Case:
+    return request.param
+
+
+@pytest.mark.parametrize(
+    'interpolate', [False, True], ids=['not_interpolated', 'interpolated']
+)
+def test_init__units_converted_in_a_copy_of_the_input(
+        curve_in_unit_1_case: CurveInUnit1Case,
+        *,
+        interpolate: bool,
+) -> None:
+    curve_class, unit_kwargs, columns, unit_factors = curve_in_unit_1_case
+
+    # G/Gmax or damping data in %, passed in unit 1
+    data_in_pct = np.genfromtxt(f_dir / 'curve_FKSH14.txt')[:, columns]
+    user_array = data_in_pct / unit_factors
+    user_array_before = user_array.copy()
+    curve = curve_class(user_array, interpolate=interpolate, **unit_kwargs)
+
+    # The caller's array is not changed, and the object does not share it
+    assert np.array_equal(user_array, user_array_before)
+    for attribute in [curve.raw_data, curve.strain, curve.values]:
+        assert not np.shares_memory(attribute, user_array)
+
+    # `raw_data` holds the data points (not interpolated) in %, like `strain`
+    assert np.allclose(curve.raw_data, data_in_pct)
+
+
+def test_init__interpolated_curve_same_in_unit_1_and_pct(
+        curve_in_unit_1_case: CurveInUnit1Case,
+) -> None:
+    curve_class, unit_kwargs, columns, unit_factors = curve_in_unit_1_case
+    data_in_pct = np.genfromtxt(f_dir / 'curve_FKSH14.txt')[:, columns]
+    curve_in_1 = curve_class(
+        data_in_pct / unit_factors, interpolate=True, **unit_kwargs
+    )
+    curve_in_pct = curve_class(data_in_pct, interpolate=True)
+
+    # `min_strain` and `max_strain` (default: 1e-4 and 10) are in %, whatever
+    # the unit of the data
+    assert np.allclose(curve_in_1.strain, np.geomspace(1e-4, 10, num=50))
+    assert np.allclose(curve_in_1.strain, curve_in_pct.strain)
+    assert np.allclose(curve_in_1.values, curve_in_pct.values)
+
+
+@pytest.mark.parametrize(
+    ('stress_unit', 'kPa_per_unit'),
+    [('Pa', 1e-3), ('kPa', 1.0), ('MPa', 1e3), ('GPa', 1e6)],
+)
+def test_stress_curve__units_converted_in_a_copy_of_the_input(
+        stress_unit: str, kPa_per_unit: float
+) -> None:
+    strain_in_pct = np.geomspace(1e-4, 10, num=20)
+    stress_in_kPa = 50 * strain_in_pct / (1 + strain_in_pct)
+
+    # The default `strain_unit` of `Stress_Curve` is '1'
+    user_array = np.column_stack((
+        strain_in_pct / 100,
+        stress_in_kPa / kPa_per_unit,
+    ))
+    user_array_before = user_array.copy()
+    curve = Stress_Curve(user_array, stress_unit=stress_unit)
+
+    # The caller's array is not changed, and the object does not share it
+    assert np.array_equal(user_array, user_array_before)
+    for attribute in [curve.raw_data, curve.strain, curve.stress]:
+        assert not np.shares_memory(attribute, user_array)
+
+    # `raw_data`, `strain` and `stress` are in % and kPa
+    expected = np.column_stack((strain_in_pct, stress_in_kPa))
+    assert np.allclose(curve.raw_data, expected)
+    assert np.allclose(np.column_stack((curve.strain, curve.stress)), expected)
+
+
+def test_stress_curve__integer_input_array() -> None:
+    # The conversion from Pa to kPa gives floats, even for integer input
+    user_array = np.array([[1, 1500], [2, 2500], [3, 3000]])
+    curve = Stress_Curve(user_array, strain_unit='%', stress_unit='Pa')
+    assert np.allclose(curve.stress, [1.5, 2.5, 3.0])
+    assert np.array_equal(user_array, [[1, 1500], [2, 2500], [3, 3000]])
+
+
 def test_plot() -> None:
     filename = str(f_dir / 'curve_FKSH14.txt')
     data = np.genfromtxt(filename)
@@ -51,6 +159,26 @@ def test_plot() -> None:
 
     curves = Multiple_Damping_Curves(filename)
     curves.plot()
+
+
+@pytest.mark.parametrize(
+    'curves_class',
+    [
+        pytest.param(Multiple_GGmax_Curves, id='multiple_GGmax_curves'),
+        pytest.param(Multiple_Damping_Curves, id='multiple_damping_curves'),
+    ],
+)
+def test_plot__multiple_curves_pass_kwargs_to_matplotlib(
+        curves_class: type[Multiple_GGmax_Curves | Multiple_Damping_Curves],
+) -> None:
+    curves = curves_class(str(f_dir / 'curve_FKSH14.txt'))
+    _, ax = curves.plot(color='red', lw=5)
+
+    lines = ax.get_lines()
+    assert len(lines) == curves.n_layer
+    assert {(line.get_color(), line.get_linewidth()) for line in lines} == {
+        ('red', 5)
+    }
 
 
 HH_X_PARAM_NAMES = {
@@ -102,6 +230,58 @@ def test_HH_x_or_H4_x_fit_single_layer(
     )
     assert len(param) == len(param_names)
     assert param.keys() == param_names
+
+
+@pytest.mark.parametrize(
+    'interpolate', [False, True], ids=['not_interpolated', 'interpolated']
+)
+@pytest.mark.parametrize(
+    'get_param',
+    [
+        pytest.param(Damping_Curve.get_HH_x_param, id='HH_x'),
+        pytest.param(Damping_Curve.get_H4_x_param, id='H4_x'),
+    ],
+)
+def test_HH_x_or_H4_x_fit_single_layer__same_result_in_unit_1_and_pct(
+        get_param: Callable[..., HH_Param | MKZ_Param],
+        *,
+        interpolate: bool,
+) -> None:
+    data_in_1 = np.genfromtxt(f_dir / 'curve_FKSH14.txt')[:, 2:4] / 100.0
+    curve_in_1 = Damping_Curve(
+        data_in_1,
+        strain_unit='1',
+        damping_unit='1',
+        interpolate=interpolate,
+    )
+    curve_in_pct = Damping_Curve(data_in_1 * 100, interpolate=interpolate)
+
+    # Both curves fit the same data points, in %
+    assert np.array_equal(curve_in_1.raw_data, curve_in_pct.raw_data)
+    param_in_1 = get_param(curve_in_1, pop_size=1, n_gen=1)
+    param_in_pct = get_param(curve_in_pct, pop_size=1, n_gen=1)
+    assert dict(param_in_1) == pytest.approx(dict(param_in_pct))
+
+
+@pytest.mark.parametrize(
+    'get_param',
+    [
+        pytest.param(Damping_Curve.get_HH_x_param, id='HH_x'),
+        pytest.param(Damping_Curve.get_H4_x_param, id='H4_x'),
+    ],
+)
+def test_HH_x_or_H4_x_fit_single_layer__curve_unchanged(
+        get_param: Callable[..., HH_Param | MKZ_Param],
+) -> None:
+    user_array = np.genfromtxt(f_dir / 'curve_FKSH14.txt')[:, 2:4]
+    user_array_before = user_array.copy()
+    curve = Damping_Curve(user_array)
+    get_param(curve, pop_size=1, n_gen=1)
+
+    # The fit subtracts the initial damping from a copy of the data
+    assert np.array_equal(curve.damping, user_array_before[:, 1])
+    assert np.array_equal(curve.raw_data, user_array_before)
+    assert np.array_equal(user_array, user_array_before)
 
 
 def test_value_check() -> None:
@@ -277,6 +457,79 @@ def test_HH_x_or_H4_x_fit_multi_layer(
     assert params[0].keys() == param_names
 
 
+@pytest.mark.parametrize(
+    'interpolate', [False, True], ids=['not_interpolated', 'interpolated']
+)
+@pytest.mark.parametrize(
+    'get_all_params',
+    [
+        pytest.param(Multiple_Damping_Curves.get_all_HH_x_params, id='HH_x'),
+        pytest.param(Multiple_Damping_Curves.get_all_H4_x_params, id='H4_x'),
+    ],
+)
+def test_HH_x_or_H4_x_fit_multi_layer__same_result_in_unit_1_and_pct(
+        get_all_params: Callable[
+            ..., HH_Param_Multi_Layer | MKZ_Param_Multi_Layer
+        ],
+        *,
+        interpolate: bool,
+) -> None:
+    curve_data = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
+    damping_data_in_1 = [
+        curve_data[:, 2:4] / 100.0,
+        curve_data[:, 6:8] / 100.0,
+    ]
+    mdc_in_1 = Multiple_Damping_Curves([
+        Damping_Curve(
+            data,
+            strain_unit='1',
+            damping_unit='1',
+            interpolate=interpolate,
+        )
+        for data in damping_data_in_1
+    ])
+    mdc_in_pct = Multiple_Damping_Curves([
+        Damping_Curve(data * 100, interpolate=interpolate)
+        for data in damping_data_in_1
+    ])
+
+    params_in_1 = get_all_params(mdc_in_1, pop_size=1, n_gen=1)
+    params_in_pct = get_all_params(mdc_in_pct, pop_size=1, n_gen=1)
+    for param_in_1, param_in_pct in zip(
+        params_in_1.param_list, params_in_pct.param_list, strict=True
+    ):
+        assert dict(param_in_1) == pytest.approx(dict(param_in_pct))
+
+
+@pytest.mark.parametrize(
+    'get_all_params',
+    [
+        pytest.param(Multiple_Damping_Curves.get_all_HH_x_params, id='HH_x'),
+        pytest.param(Multiple_Damping_Curves.get_all_H4_x_params, id='H4_x'),
+    ],
+)
+def test_HH_x_or_H4_x_fit_multi_layer__curves_unchanged(
+        get_all_params: Callable[
+            ..., HH_Param_Multi_Layer | MKZ_Param_Multi_Layer
+        ],
+) -> None:
+    mdc = Multiple_Damping_Curves(str(f_dir / 'curve_FKSH14.txt'))[:2]
+    raw_data_before = [curve.raw_data.copy() for curve in mdc.curves]
+    damping_before = [curve.damping.copy() for curve in mdc.curves]
+    curve_matrix_before = mdc.get_curve_matrix()
+
+    # With `parallel=False`, the fit gets the curves' own arrays (the worker
+    # processes of `parallel=True` get copies)
+    get_all_params(mdc, pop_size=1, n_gen=1, parallel=False)
+    for curve, raw_data, damping in zip(
+        mdc.curves, raw_data_before, damping_before, strict=True
+    ):
+        assert np.array_equal(curve.raw_data, raw_data)
+        assert np.array_equal(curve.damping, damping)
+
+    assert np.array_equal(mdc.get_curve_matrix(), curve_matrix_before)
+
+
 def test_get_all_H4_x_params__saved_file_loads_back(tmp_path: Path) -> None:
     mdc = Multiple_Damping_Curves(str(f_dir / 'curve_FKSH14.txt'))[:2]
     txt_filename = str(tmp_path / 'H4_x_FKSH14.txt')
@@ -350,6 +603,126 @@ def test_get_curve_matrix(
             curve_benchmark[:, j] = filler_value
 
     assert np.allclose(curve, curve_benchmark, rtol=1e-5, atol=0.0)
+
+
+@pytest.mark.parametrize(
+    ('curves_class', 'long_values', 'short_values', 'layer_columns'),
+    [
+        # `layer_columns` gives the 4 columns of one layer in the curve matrix
+        # from the strain, the values of the curve, and the filler values of
+        # the other kind of curve
+        pytest.param(
+            Multiple_GGmax_Curves,
+            [1.0, 0.98, 0.9, 0.6, 0.2],
+            [1.0, 0.9, 0.6, 0.2],
+            lambda strain, values, filler: (strain, values, strain, filler),
+            id='multiple_GGmax_curves',
+        ),
+        pytest.param(
+            Multiple_Damping_Curves,
+            [1.0, 1.2, 2.0, 6.0, 15.0],
+            [1.0, 2.0, 6.0, 15.0],
+            lambda strain, values, filler: (strain, filler, strain, values),
+            id='multiple_damping_curves',
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    ('short_strain', 'expected_strain'),
+    [
+        # `np.geomspace()` cannot start at 0, so the first strain stays 0, and
+        # the others are evenly spaced in log scale from 0.01 to 1
+        pytest.param(
+            [0.0, 0.01, 0.1, 1.0],
+            [0.0, 0.01, 0.01 ** (2 / 3), 0.01 ** (1 / 3), 1.0],
+            id='shorter_curve_starts_at_0',
+        ),
+        pytest.param(
+            [0.001, 0.01, 0.1, 1.0],
+            np.geomspace(0.001, 1.0, 5),
+            id='shorter_curve_starts_above_0',
+        ),
+    ],
+)
+def test_get_curve_matrix__curves_of_different_lengths(
+        curves_class: type[Multiple_GGmax_Curves | Multiple_Damping_Curves],
+        long_values: list[float],
+        short_values: list[float],
+        layer_columns: Callable[..., tuple[np.ndarray, ...]],
+        short_strain: list[float],
+        expected_strain: list[float] | np.ndarray,
+) -> None:
+    long_strain = [0.0001, 0.001, 0.01, 0.1, 1.0]  # unit: %
+    curves = curves_class([
+        np.column_stack((long_strain, long_values)),
+        np.column_stack((short_strain, short_values)),
+    ])
+    filler_value = 0.5
+    curve_matrix = curves.get_curve_matrix(filler_value)
+
+    # The longer curve (5 points) is unchanged, and the shorter one (4 points)
+    # is interpolated at 5 strains
+    filler = np.full(5, filler_value)
+    expected_values = np.interp(expected_strain, short_strain, short_values)
+    expected = np.column_stack((
+        *layer_columns(np.array(long_strain), np.array(long_values), filler),
+        *layer_columns(np.array(expected_strain), expected_values, filler),
+    ))
+    assert curve_matrix.shape == (5, 8)
+    assert np.allclose(curve_matrix, expected)
+
+
+@pytest.mark.parametrize('strain', [0.0, 0.01])
+def test_get_curve_matrix__shorter_curve_has_one_point(strain: float) -> None:
+    # There is nothing to interpolate, so the point is repeated
+    curves = Multiple_GGmax_Curves([
+        np.array([[0.0001, 1.0], [0.01, 0.9], [1.0, 0.2]]),
+        np.array([[strain, 0.95]]),
+    ])
+    curve_matrix = curves.get_curve_matrix()
+    assert curve_matrix.shape == (3, 8)
+    assert np.allclose(curve_matrix[:, 4:], [strain, 0.95, strain, 1.0])
+
+
+@pytest.mark.parametrize(
+    'curves_class',
+    [
+        pytest.param(Multiple_GGmax_Curves, id='multiple_GGmax_curves'),
+        pytest.param(Multiple_Damping_Curves, id='multiple_damping_curves'),
+    ],
+)
+@pytest.mark.parametrize(
+    'sep', [pytest.param('\t', id='tab'), pytest.param(',', id='comma')]
+)
+def test_get_curve_matrix__save_to_file(
+        curves_class: type[Multiple_GGmax_Curves | Multiple_Damping_Curves],
+        sep: str,
+        tmp_path: Path,
+) -> None:
+    curve_file = tmp_path / 'curve_FKSH14.txt'
+    np.savetxt(
+        curve_file, np.genfromtxt(f_dir / 'curve_FKSH14.txt'), delimiter=sep
+    )
+    curves = curves_class(str(curve_file), sep=sep)
+    full_file_name = tmp_path / 'curve_matrix.txt'
+
+    # Not saved by default, even with a file name
+    curves.get_curve_matrix(full_file_name=str(full_file_name))
+    assert not full_file_name.exists()
+
+    curve_matrix = curves.get_curve_matrix(
+        save_to_file=True, full_file_name=str(full_file_name)
+    )
+
+    # Same delimiter as the curve file that the object was read from, so the
+    # saved file loads back with the same `sep`
+    saved = np.genfromtxt(full_file_name, delimiter=sep)
+    assert np.allclose(saved, curve_matrix)
+    curves_from_file = curves_class(str(full_file_name), sep=sep)
+    assert np.allclose(curves_from_file.get_curve_matrix(), curve_matrix)
+
+    with pytest.raises(ValueError, match='Please provide `full_file_name`'):
+        curves.get_curve_matrix(save_to_file=True)
 
 
 def test_init_multiple_GGmax_damping_curves() -> None:
