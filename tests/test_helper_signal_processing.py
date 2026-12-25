@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -8,6 +9,13 @@ import PySeismoSoil.helper_generic as hlp
 import PySeismoSoil.helper_signal_processing as sig
 
 f_dir = Path(__file__).resolve().parent / 'files'
+
+FILTERS = [
+    pytest.param(sig.lowpass, 2.0, id='lowpass'),
+    pytest.param(sig.highpass, 0.5, id='highpass'),
+    pytest.param(sig.bandpass, (0.5, 5.0), id='bandpass'),
+    pytest.param(sig.bandstop, (0.5, 5.0), id='bandstop'),
+]
 
 
 def test_fourier_transform() -> None:
@@ -39,6 +47,37 @@ def test_fourier_transform() -> None:
 
     assert np.allclose(freq, freq_bench, atol=0.0001, rtol=0.0)
     assert np.allclose(FS, FS_bench, atol=0.0001, rtol=0.0)
+
+
+@pytest.mark.parametrize(('filter_signal', 'cutoff_freq'), FILTERS)
+def test_filter__zero_phase(
+        filter_signal: Callable[..., np.ndarray],
+        cutoff_freq: float | tuple[float, float],
+) -> None:
+    # A zero-phase filter does not delay the signal, so the peak of a
+    # symmetric pulse stays at the same time after filtering
+    t = np.arange(2001) * 0.01
+    pulse = np.exp(-(((t - 10.0) / 0.2) ** 2))  # peak at t = 10 s
+    filtered = filter_signal(np.column_stack((t, pulse)), cutoff_freq)
+
+    assert np.allclose(filtered[:, 0], t)
+    assert t[np.argmax(np.abs(filtered[:, 1]))] == pytest.approx(10.0)
+
+
+@pytest.mark.parametrize(('filter_signal', 'cutoff_freq'), FILTERS)
+def test_filter__padlen(
+        filter_signal: Callable[..., np.ndarray],
+        cutoff_freq: float | tuple[float, float],
+) -> None:
+    # The pad length changes how the ends of the signal are extended before
+    # filtering, so it changes the result (here, the signal is not zero at
+    # its ends)
+    t = np.arange(2001) * 0.01
+    signal = np.column_stack((t, np.cos(2 * np.pi * 0.3 * t)))
+    filtered_10 = filter_signal(signal, cutoff_freq, padlen=10)
+    filtered_1000 = filter_signal(signal, cutoff_freq, padlen=1000)
+
+    assert not np.allclose(filtered_10[:, 1], filtered_1000[:, 1])
 
 
 def test_calc_transfer_function() -> None:
@@ -185,3 +224,51 @@ def test_sine_smooth__window_wider_than_spectrum() -> None:
     ]
 
     assert np.allclose(smoothed, expected, rtol=1e-10, atol=0.0)
+
+
+@pytest.mark.parametrize(
+    'filter_signal',
+    [
+        pytest.param(sig.bandpass, id='bandpass'),
+        pytest.param(sig.bandstop, id='bandstop'),
+    ],
+)
+@pytest.mark.parametrize(
+    ('cutoff_freq', 'error', 'match'),
+    [
+        pytest.param(
+            5.0,
+            TypeError,
+            '`cutoff_freq` must be a list, tuple, or numpy array.',
+            id='scalar',
+        ),
+        pytest.param(
+            (1.0, 2.0, 3.0),
+            ValueError,
+            '`cutoff_freq` must have length 2.',
+            id='length_3',
+        ),
+        pytest.param(
+            [1.0],
+            ValueError,
+            '`cutoff_freq` must have length 2.',
+            id='length_1',
+        ),
+        pytest.param(
+            np.array([2.0, 1.0]),
+            ValueError,
+            '`cutoff_freq` must be two values from smaller to larger.',
+            id='descending',
+        ),
+    ],
+)
+def test_band_filters__invalid_cutoff_freq(
+        filter_signal: Callable[..., np.ndarray],
+        cutoff_freq: float | tuple[float, ...] | list[float] | np.ndarray,
+        error: type[Exception],
+        match: str,
+) -> None:
+    t = np.linspace(0, 10, 1001)
+    signal = np.column_stack((t, np.sin(t)))
+    with pytest.raises(error, match=match):
+        filter_signal(signal, cutoff_freq)

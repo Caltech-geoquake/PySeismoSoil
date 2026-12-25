@@ -47,7 +47,8 @@ def lowpass(
     padlen : int | None, default=None
         Pad length (the number of elements by which to extend x at both ends of
         axis before applying the filter). If ``None``, use the default value.
-        (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.filtfilt.html)
+        (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfiltfilt.html)
+        The signal must have more elements than the pad length.
 
     Returns
     -------
@@ -89,7 +90,8 @@ def highpass(
     padlen : int | None, default=None
         Pad length (the number of elements by which to extend x at both ends of
         axis before applying the filter). If ``None``, use the default value.
-        (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.filtfilt.html)
+        (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfiltfilt.html)
+        The signal must have more elements than the pad length.
 
     Returns
     -------
@@ -131,7 +133,8 @@ def bandpass(
     padlen : int | None, default=None
         Pad length (the number of elements by which to extend x at both ends of
         axis before applying the filter). If ``None``, use the default value
-        (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.filtfilt.html)
+        (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfiltfilt.html).
+        The signal must have more elements than the pad length.
 
     Returns
     -------
@@ -173,7 +176,8 @@ def bandstop(
     padlen : int | None, default=None
         Pad length (the number of elements by which to extend x at both ends of
         axis before applying the filter). If ``None``, use the default value
-        (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.filtfilt.html)
+        (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfiltfilt.html).
+        The signal must have more elements than the pad length.
 
     Returns
     -------
@@ -201,7 +205,6 @@ def _filter_kernel(  # noqa: C901, PLR0915
         padlen: int | None = None,
 ) -> np.ndarray:
     if filter_type in {'bandpass', 'bandstop'}:
-        fmin, fmax = cutoff_freq
         if not isinstance(cutoff_freq, (list, tuple, np.ndarray)):
             raise TypeError(
                 '`cutoff_freq` must be a list, tuple, or numpy array.'
@@ -217,6 +220,8 @@ def _filter_kernel(  # noqa: C901, PLR0915
             raise ValueError(
                 '`cutoff_freq` must be two values from smaller to larger.'
             )
+
+        fmin, fmax = cutoff_freq
 
     elif filter_type in {'highpass', 'lowpass'}:
         if not isinstance(cutoff_freq, (float, int, np.number)):
@@ -291,7 +296,7 @@ def _filter_kernel(  # noqa: C901, PLR0915
     sos = scipy.signal.butter(
         filter_order, Wn, btype=filter_type, output='sos'
     )
-    y = scipy.signal.sosfilt(sos, x)
+    y = scipy.signal.sosfiltfilt(sos, x, padlen=padlen)
 
     if show_fig:
         plt.figure()

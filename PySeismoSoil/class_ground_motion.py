@@ -63,7 +63,8 @@ class Ground_Motion:
         as a numpy array, this parameter is ignored.
     **kwargs_to_genfromtxt : dict[Any, Any]
         Any extra keyword arguments will be passed to ``numpy.genfromtxt()``
-        function for loading the data from the hard drive (if applicable).
+        function for loading the data from the hard drive (if applicable). Use
+        ``sep`` (not ``delimiter``) to set the delimiter.
 
     Attributes
     ----------
@@ -150,14 +151,16 @@ class Ground_Motion:
             motion_type: Literal['accel', 'veloc', 'displ'] = 'accel',
             dt: float | None = None,
             sep: str = '\t',
-            **kwargs_to_genfromtxt: dict[Any, Any],  # noqa: ARG002
+            **kwargs_to_genfromtxt: dict[Any, Any],
     ) -> None:
         if isinstance(data, str):  # a file name
             self._path_name, self._file_name = os.path.split(data)
         else:
             self._path_name, self._file_name = None, None
 
-        data_, dt = hlp.read_two_column_stuff(data, delta=dt, sep=sep)
+        data_, dt = hlp.read_two_column_stuff(
+            data, delta=dt, sep=sep, **kwargs_to_genfromtxt
+        )
 
         valid_unit_name = [
             'm',
@@ -1009,7 +1012,7 @@ class Ground_Motion:
             *,
             show_fig: bool = False,
             filter_order: int = 4,
-            padlen: int = 150,
+            padlen: int | None = 150,
     ) -> Ground_Motion:
         """
         Zero-phase-shift low-pass filtering.
@@ -1022,11 +1025,13 @@ class Ground_Motion:
             Whether to show a figure of "before vs after"
         filter_order : int, default=4
             Filter order.
-        padlen : int, default=150
+        padlen : int | None, default=150
             Pad length (the number of elements by which to extend x at both
             ends of axis before applying the filter). If None, use the default
             value
-            (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.filtfilt.html).
+            (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfiltfilt.html).
+            The ground motion must have more time steps than the pad length, so
+            use a smaller value (or None) for very short ones.
 
         Returns
         -------
@@ -1048,7 +1053,7 @@ class Ground_Motion:
             *,
             show_fig: bool = False,
             filter_order: int = 4,
-            padlen: int = 150,
+            padlen: int | None = 150,
     ) -> Ground_Motion:
         """
         Zero-phase-shift high-pass filtering.
@@ -1061,11 +1066,13 @@ class Ground_Motion:
             Whether to show a figure of "before vs after"
         filter_order : int, default=4
             Filter order.
-        padlen : int, default=150
+        padlen : int | None, default=150
             Pad length (the number of elements by which to extend x at both
             ends of axis before applying the filter). If None, use the default
             value
-            (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.filtfilt.html).
+            (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfiltfilt.html).
+            The ground motion must have more time steps than the pad length, so
+            use a smaller value (or None) for very short ones.
 
         Returns
         -------
@@ -1087,7 +1094,7 @@ class Ground_Motion:
             *,
             show_fig: bool = False,
             filter_order: int = 4,
-            padlen: int = 150,
+            padlen: int | None = 150,
     ) -> Ground_Motion:
         """
         Zero-phase-shift band-pass filtering.
@@ -1100,11 +1107,13 @@ class Ground_Motion:
             Whether to show a figure of "before vs after"
         filter_order : int, default=4
             Filter order.
-        padlen : int, default=150
+        padlen : int | None, default=150
             Pad length (the number of elements by which to extend x at both
             ends of axis before applying the filter). If None, use the default
             value
-            (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.filtfilt.html).
+            (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfiltfilt.html).
+            The ground motion must have more time steps than the pad length, so
+            use a smaller value (or None) for very short ones.
 
         Returns
         -------
@@ -1126,7 +1135,7 @@ class Ground_Motion:
             *,
             show_fig: bool = False,
             filter_order: int = 4,
-            padlen: int = 150,
+            padlen: int | None = 150,
     ) -> Ground_Motion:
         """
         Zero-phase-shift band-stop filtering.
@@ -1139,11 +1148,13 @@ class Ground_Motion:
             Whether to show a figure of "before vs after"
         filter_order : int, default=4
             Filter order.
-        padlen : int, default=150
+        padlen : int | None, default=150
             Pad length (the number of elements by which to extend x at both
             ends of axis before applying the filter). If None, use the default
             value
-            (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.filtfilt.html).
+            (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfiltfilt.html).
+            The ground motion must have more time steps than the pad length, so
+            use a smaller value (or None) for very short ones.
 
         Returns
         -------
