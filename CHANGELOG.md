@@ -43,6 +43,18 @@
     longer views of `raw_data` (they were with `interpolate=False`).
     `raw_data`, `strain` and `values` are now float arrays, even for integer
     input (#85)
+  - `linear_tf()`, and so `Vs_Profile.get_ampl_function()` and
+    `Vs_Profile.get_transfer_function()`, now return frequencies up to `fmax`:
+    with the defaults (`fmax=30`, `freq_resolution=0.05`), 600 frequencies
+    ending at 30 Hz, instead of 599 ending at 29.95 Hz.
+    `Vs_Profile.get_f0_RO()` and `get_f0_BH()` now also look at 30 Hz. The
+    transfer function that `linear_site_resp()` returns (and that
+    `Linear_Simulation` keeps) can also have one more frequency, above the
+    highest frequency of the input motion. This changes the output motions only
+    by rounding errors, except for input motions that have about 40 points or
+    fewer, or that are shorter than about twice the time that waves take to
+    travel through the soil (such as 0.5 s, or a few seconds for soil 1 km
+    deep) (#98)
   - `Ground_Motion()` now raises a `ValueError` when `unit` is a velocity unit
     ('m/s', 'cm/s') and `motion_type` is not 'veloc', or an acceleration unit
     ('m/s/s', 'cm/s/s', 'gal', 'g') and `motion_type` is not 'accel'. The units
@@ -143,6 +155,19 @@
     `Damping_Curve.get_HH_x_param()`/`get_H4_x_param()`) now also shows the
     damping data as given (it showed the data shifted to start at 0), like
     `get_all_HH_x_params()`/`get_all_H4_x_params()` (#84)
+  - `find_f0()` (and so `Frequency_Spectrum.get_f0()`,
+    `Vs_Profile.get_f0_RO()`, and `Vs_Profile.get_f0_BH()`) returning the last
+    frequency instead of the peak when the first peak is at the second-to-last
+    frequency, returning the first frequency when the spectrum dips slightly
+    (or is flat) at the start before it rises to its first peak, and raising
+    `UnboundLocalError` for a spectrum with one frequency (#94)
+  - The frequency array of `linear_tf()` stopping one step short of `fmax` for
+    many inputs, including the defaults (`fmax=30`, `freq_resolution=0.05`),
+    because `np.floor_divide(fmax, freq_resolution)` rounds down the exact
+    quotient of the binary floats (599 for 30 / 0.05). When `fmax` is smaller
+    than `freq_resolution` (an empty frequency array), `linear_tf()` (and so
+    `Vs_Profile.get_ampl_function()` and `get_transfer_function()`) now raises
+    a `ValueError` with a message, instead of an `UnboundLocalError` (#98)
   - `helper_hh_calibration.produce_Darendeli_curves()` raising a `TypeError`
     when `strain_in_pct` is not given (the default, `None`, now uses
     `numpy.geomspace(1e-4, 10, 400)` as documented) (#87)
