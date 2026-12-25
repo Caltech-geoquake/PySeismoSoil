@@ -14,6 +14,25 @@
     instead of the rows gamma_ref, s, beta, Gmax. Code that reads rows of its
     result by position needs to change. Like `save_txt()`, it warns when it
     drops a Gmax other than 1.0 (#79)
+  - `Vs_Profile()` no longer converts the units of the numpy array that it is
+    given. Code that used the array in SI units after building a profile from
+    it with `damping_unit='%'` or `density_unit='g/cm^3'` needs to pass these
+    units again when it builds another profile from the array (as the demo
+    notebook `Demo_02_Vs_Profile.ipynb` now does) (#95)
+  - `Vs_Profile(add_halfspace=True)` now gives a new material number (the
+    largest one plus 1, as `Vs_Profile.truncate()` does) to the old last layer
+    when it has material number 0, because it is no longer the last layer. An
+    equivalent-linear or nonlinear simulation with such a profile needs G/Gmax
+    and damping curves (or parameters) for this material number too. (Before,
+    every simulation with such a profile raised a `ValueError`) (#106)
+  - `Nonlinear_Simulation()` now raises a `TypeError` when `G_param` or
+    `xi_param` is not an `HH_Param_Multi_Layer` object, such as an
+    `MKZ_Param_Multi_Layer` object, which the docstrings said it accepted. The
+    nonlinear kernel (NLHH) reads only HH parameters, so `run()` failed with
+    MKZ parameters (#124)
+  - `Batch_Simulation.run(catch_errors=True)` now prints the message of each
+    `ValueError` that it catches (such as the error output of the nonlinear
+    kernel), instead of only "Warning: ValueError encountered." (#124)
   - `raw_data` of `Curve`, `GGmax_Curve`, `Damping_Curve` and `Stress_Curve` is
     now a copy of the input array (not the array itself), in the same units as
     the other attributes: strain and damping in %, and stress in kPa. With
@@ -59,6 +78,40 @@
     `np.insert(np.genfromtxt(old_file, ndmin=2)[:3], 1, 0, axis=0)` (#79)
   - `HH_Param_Multi_Layer` and `MKZ_Param_Multi_Layer` failing to load a
     one-layer parameter file, including one written by `save_txt()` (#86)
+  - `Vs_Profile()` converting the damping (`damping_unit='%'`) and density
+    (`density_unit='g/cm^3'`) units of a 5-column numpy array inside the
+    caller's array, so that a second profile from the same array converted them
+    twice, and raising a `TypeError` for an integer array. The private arrays
+    of the profile (`_thk`, `_vs`, etc.) were also views of the caller's array
+    instead of `vs_profile`, so changing that array afterwards changed the
+    results of `get_depth_array()` and `truncate()` (#95)
+  - `Vs_Profile.truncate()` changing the layer thicknesses of the original
+    profile (#75)
+  - `Vs_Profile.to_txt()` raising a `TypeError` with its default `precision` (a
+    tuple). It now accepts a tuple or a list (#63)
+  - `Vs_Profile(add_halfspace=True)` leaving material number 0 on the old last
+    layer, so the new profile failed the format check, e.g.,
+    `Vs_Profile(prof.vs_profile)` raised a `ValueError` (#106)
+  - `Nonlinear_Simulation.run()` not checking the exit status of the nonlinear
+    kernel: when the kernel failed, `run()` read its empty output files and
+    failed with an unrelated `ValueError`. It now raises a `ValueError` that
+    includes the error output of the kernel (such as
+    `forrtl: severe (24): end-of-file during read`), and keeps the files of the
+    simulation in `sim_dir`. `Batch_Simulation(catch_errors=True)` still
+    catches this error (#124)
+  - `Nonlinear_Simulation.run()` leaving the working directory changed to
+    `sim_dir` when it failed. With `Batch_Simulation(catch_errors=True)`, the
+    next simulations then created their directories inside that `sim_dir`,
+    unless `base_output_dir` was an absolute path (#124)
+  - `Batch_Simulation.run()` adding an `output_dir` (or `sim_dir`) key to the
+    caller's `options` dict (with `parallel=False`), so that using the dict
+    again for a nonlinear batch raised a `TypeError` (#101)
+  - `Batch_Simulation.run()` raising an `AttributeError` (and returning no
+    results) with `parallel=True`, `catch_errors=True` and `show_fig` when a
+    simulation failed (#124)
+  - `Simulation_Results.plot(save_fig=True, output_dir=...)` saving the
+    max-profiles figure to the `output_dir` of the object instead of the given
+    `output_dir` (and failing when that directory did not exist) (#61)
   - `Curve`, `GGmax_Curve`, `Damping_Curve` and `Stress_Curve` converting units
     inside the caller's array: `strain_unit='1'` (the default of
     `Stress_Curve`), `damping_unit='1'`, and a `stress_unit` other than 'kPa'.
