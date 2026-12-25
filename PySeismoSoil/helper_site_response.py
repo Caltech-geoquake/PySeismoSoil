@@ -480,6 +480,12 @@ def find_f0(x: np.ndarray) -> float:
     Find f_0 in a frequency spectrum (i.e., the frequency corresponding to the
     initial peak).
 
+    The initial peak is where the values first stop rising, after they start to
+    rise. A flat or falling part at the start (such as a small dip of an
+    amplification function at low frequencies) is skipped. If the values never
+    rise, the initial peak is the first one; if they rise until the end, it is
+    the last one.
+
     Parameters
     ----------
     x : np.ndarray
@@ -498,29 +504,17 @@ def find_f0(x: np.ndarray) -> float:
     freq = x[:, 0]
     ampl = x[:, 1]
 
-    ll = len(freq)
+    d_ampl = np.diff(ampl)
+    rising = np.flatnonzero(d_ampl > 0)
+    if rising.size == 0:  # never rises: the first value is the peak
+        return freq[0]
 
-    current_flag = 0  # 1 means d(ampl)/d(freq) > 0; -1 means < 0
-    previous_flag = 1
+    start = rising[0]  # skip a flat or falling part at the start
+    not_rising = np.flatnonzero(d_ampl[start:] <= 0)
+    if not_rising.size == 0:  # rises until the last value
+        return freq[-1]
 
-    for i in range(ll - 1):
-        incre = ampl[i + 1] - ampl[i]
-        if incre > 0:
-            current_flag = 1
-        elif incre == 0:
-            current_flag = 0
-        else:  # incre < 0
-            current_flag = -1
-
-        if (current_flag <= 0) and (previous_flag == 1):
-            break
-
-        previous_flag = current_flag
-
-    if i == ll - 2:  # if the loop above finishes without breaking
-        i += 1
-
-    return freq[i]
+    return freq[start + not_rising[0]]
 
 
 def response_spectra(  # noqa: PLR0915
@@ -1307,12 +1301,16 @@ def linear_tf(  # noqa: PLR0915
     freq_resolution : float, default=0.05
         Frequency resolution of the frequency spectrum.
     fmax : float, default=30.0
-        Maximum frequency of interest.
+        Maximum frequency of interest. The frequencies are from
+        ``freq_resolution`` up to ``fmax`` (included if it is a multiple of
+        ``freq_resolution``), in steps of ``freq_resolution``.
 
     Returns
     -------
     freq_array : np.ndarray
-        Frequency array, in linear scale.
+        Frequency array, in linear scale: from ``freq_resolution`` up to
+        ``fmax`` (included if it is a multiple of ``freq_resolution``), in
+        steps of ``freq_resolution``.
     AF_ro : np.ndarray
         Amplification with respect to rock outcrop.
     TF_ro : np.ndarray
@@ -1329,6 +1327,12 @@ def linear_tf(  # noqa: PLR0915
         Transfer function (complex-valued) with respect to borehole motion.
     f0_bh : float
         Fundamental frequency of rock outcrop amplification.
+
+    Raises
+    ------
+    ValueError
+        When ``fmax`` is smaller than ``freq_resolution``, so that the
+        frequency array would be empty
 
     Notes
     -----
@@ -1356,8 +1360,16 @@ def linear_tf(  # noqa: PLR0915
             float(rho[k]) * vs_star[k] / (rho[k + 1] * vs_star[k + 1])
         )
 
-    # length of transfer function
-    TF_size = int(np.floor_divide(fmax, freq_resolution))
+    # Length of transfer function. (``np.floor_divide()`` would round down the
+    # exact quotient of the binary floats, e.g., 599 for 30 / 0.05. The small
+    # tolerance keeps a quotient just below a whole number, such as
+    # 0.3 / 0.1 = 2.9999999999999996, from losing a frequency.)
+    TF_size = int(np.floor(fmax / freq_resolution + 1e-6))
+    if TF_size < 1:
+        raise ValueError(
+            f'`fmax` ({fmax}) must not be smaller than `freq_resolution` '
+            f'({freq_resolution}).'
+        )
 
     freq_array = np.linspace(
         freq_resolution, freq_resolution * TF_size, num=TF_size
@@ -2003,6 +2015,12 @@ def compare_two_accel(
     Compare two acceleration time histories: plot comparison figures showing
     two time histories and the transfer function between them.
 
+    Both time histories are first linearly interpolated onto a common time
+    array, which starts at the earlier start time of the two, has the smaller
+    time interval of the two, and ends at the later end time of the two. Where
+    this array goes beyond one record's time range, that record's first or last
+    value is repeated (as ``numpy.interp()`` does).
+
     Parameters
     ----------
     input_accel : np.ndarray
@@ -2076,6 +2094,31 @@ def compare_two_accel(
 
 
 def _align_two_time_arrays(t1: np.ndarray, t2: np.ndarray) -> np.ndarray:
+    """
+    Get a common time array for two evenly spaced time arrays.
+
+    The common time array starts at the earlier start time of the two, has the
+    smaller time interval of the two, and ends at the later end time of the
+    two. (If the later end time is not on this time grid, it ends at the first
+    time step after it.)
+
+    Parameters
+    ----------
+    t1 : np.ndarray
+        The first time array.
+    t2 : np.ndarray
+        The second time array.
+
+    Returns
+    -------
+    np.ndarray
+        The common time array.
+
+    Raises
+    ------
+    ValueError
+        When either time array has fewer than 2 elements
+    """
     hlp.assert_1D_numpy_array(t1)
     hlp.assert_1D_numpy_array(t2)
 
@@ -2088,18 +2131,24 @@ def _align_two_time_arrays(t1: np.ndarray, t2: np.ndarray) -> np.ndarray:
             f'{MIN_NUM_POINTS_IN_TIME_ARRAY} elements.'
         )
 
-    dt1 = t1[1] - t1[0]
-    dt2 = t2[1] - t2[0]
+    # Average over the whole array: the error of a single time step (from
+    # rounding in large times, or in times read from a text file) would add up
+    # over all time steps
+    dt1 = (t1[-1] - t1[0]) / (len(t1) - 1)
+    dt2 = (t2[-1] - t2[0]) / (len(t2) - 1)
 
     tmax1 = t1[-1]
     tmax2 = t2[-1]
 
     dt = min(dt1, dt2)  # use the smaller time interval of the two time array
-    n_time = int(np.ceil(max(tmax1, tmax2) / dt))
-    tmax = dt * n_time  # use the larger end time of the two as the end time
+    t_start = min(t1[0], t2[0])  # use the earlier start time of the two
+    t_end = max(tmax1, tmax2)  # use the later end time of the two
 
-    t_output = np.linspace(dt, tmax, num=n_time)
-    return t_output  # noqa: RET504
+    # The tolerance (0.1% of a time step) keeps rounding (a number of time
+    # steps slightly above a whole number, such as 2.0000000000000004) from
+    # adding a time step past `t_end`
+    n_time = int(np.ceil((t_end - t_start) / dt - 1e-3)) + 1
+    return t_start + dt * np.arange(n_time)
 
 
 def _get_freq_interval(
