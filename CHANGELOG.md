@@ -168,6 +168,13 @@
     than `freq_resolution` (an empty frequency array), `linear_tf()` (and so
     `Vs_Profile.get_ampl_function()` and `get_transfer_function()`) now raises
     a `ValueError` with a message, instead of an `UnboundLocalError` (#98)
+  - `Parameter()` documenting a default, `allowable_keys=None`, that always
+    raised a `TypeError`. `allowable_keys` is now a required keyword argument
+    (with no default), as `HH_Param` and `MKZ_Param` already pass it (#110)
+  - `repr()` and `print()` of `HH_Param` and `MKZ_Param` raising a `TypeError`
+    when a parameter value is a NumPy `int64` or `float32`, for example, in
+    `HH_Param_Multi_Layer` or `MKZ_Param_Multi_Layer` made from an integer or
+    float32 array. These values now print as floats, such as `1.0` (#88)
   - `helper_hh_calibration.produce_Darendeli_curves()` raising a `TypeError`
     when `strain_in_pct` is not given (the default, `None`, now uses
     `numpy.geomspace(1e-4, 10, 400)` as documented) (#87)
