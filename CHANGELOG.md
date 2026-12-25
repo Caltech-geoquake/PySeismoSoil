@@ -14,6 +14,35 @@
     instead of the rows gamma_ref, s, beta, Gmax. Code that reads rows of its
     result by position needs to change. Like `save_txt()`, it warns when it
     drops a Gmax other than 1.0 (#79)
+  - `Vs_Profile()` no longer converts the units of the numpy array that it is
+    given. Code that used the array in SI units after building a profile from
+    it with `damping_unit='%'` or `density_unit='g/cm^3'` needs to pass these
+    units again when it builds another profile from the array (as the demo
+    notebook `Demo_02_Vs_Profile.ipynb` now does) (#95)
+  - `Vs_Profile(add_halfspace=True)` now gives a new material number (the
+    largest one plus 1, as `Vs_Profile.truncate()` does) to the old last layer
+    when it has material number 0, because it is no longer the last layer. An
+    equivalent-linear or nonlinear simulation with such a profile needs G/Gmax
+    and damping curves (or parameters) for this material number too. (Before,
+    every simulation with such a profile raised a `ValueError`) (#106)
+  - `Nonlinear_Simulation()` now raises a `TypeError` when `G_param` or
+    `xi_param` is not an `HH_Param_Multi_Layer` object, such as an
+    `MKZ_Param_Multi_Layer` object, which the docstrings said it accepted. The
+    nonlinear kernel (NLHH) reads only HH parameters, so `run()` failed with
+    MKZ parameters (#124)
+  - `Batch_Simulation.run(catch_errors=True)` now prints the message of each
+    `ValueError` that it catches (such as the error output of the nonlinear
+    kernel), instead of only "Warning: ValueError encountered." (#124)
+  - `raw_data` of `Curve`, `GGmax_Curve`, `Damping_Curve` and `Stress_Curve` is
+    now a copy of the input array (not the array itself), in the same units as
+    the other attributes: strain and damping in %, and stress in kPa. With
+    `interpolate=True`, it used to keep the units of the input (e.g., strain in
+    unit 1 for `strain_unit='1'`), although `plot(plot_interpolated=False)`
+    plots it on a "Strain [%]" axis and the damping fits take it in %. The
+    other attributes (`strain`, `values`, `GGmax`, `damping`, `stress`) are no
+    longer views of `raw_data` (they were with `interpolate=False`).
+    `raw_data`, `strain` and `values` are now float arrays, even for integer
+    input (#85)
   - `linear_tf()`, and so `Vs_Profile.get_ampl_function()` and
     `Vs_Profile.get_transfer_function()`, now return frequencies up to `fmax`:
     with the defaults (`fmax=30`, `freq_resolution=0.05`), 600 frequencies
@@ -61,6 +90,71 @@
     `np.insert(np.genfromtxt(old_file, ndmin=2)[:3], 1, 0, axis=0)` (#79)
   - `HH_Param_Multi_Layer` and `MKZ_Param_Multi_Layer` failing to load a
     one-layer parameter file, including one written by `save_txt()` (#86)
+  - `Vs_Profile()` converting the damping (`damping_unit='%'`) and density
+    (`density_unit='g/cm^3'`) units of a 5-column numpy array inside the
+    caller's array, so that a second profile from the same array converted them
+    twice, and raising a `TypeError` for an integer array. The private arrays
+    of the profile (`_thk`, `_vs`, etc.) were also views of the caller's array
+    instead of `vs_profile`, so changing that array afterwards changed the
+    results of `get_depth_array()` and `truncate()` (#95)
+  - `Vs_Profile.truncate()` changing the layer thicknesses of the original
+    profile (#75)
+  - `Vs_Profile.to_txt()` raising a `TypeError` with its default `precision` (a
+    tuple). It now accepts a tuple or a list (#63)
+  - `Vs_Profile(add_halfspace=True)` leaving material number 0 on the old last
+    layer, so the new profile failed the format check, e.g.,
+    `Vs_Profile(prof.vs_profile)` raised a `ValueError` (#106)
+  - `Nonlinear_Simulation.run()` not checking the exit status of the nonlinear
+    kernel: when the kernel failed, `run()` read its empty output files and
+    failed with an unrelated `ValueError`. It now raises a `ValueError` that
+    includes the error output of the kernel (such as
+    `forrtl: severe (24): end-of-file during read`), and keeps the files of the
+    simulation in `sim_dir`. `Batch_Simulation(catch_errors=True)` still
+    catches this error (#124)
+  - `Nonlinear_Simulation.run()` leaving the working directory changed to
+    `sim_dir` when it failed. With `Batch_Simulation(catch_errors=True)`, the
+    next simulations then created their directories inside that `sim_dir`,
+    unless `base_output_dir` was an absolute path (#124)
+  - `Batch_Simulation.run()` adding an `output_dir` (or `sim_dir`) key to the
+    caller's `options` dict (with `parallel=False`), so that using the dict
+    again for a nonlinear batch raised a `TypeError` (#101)
+  - `Batch_Simulation.run()` raising an `AttributeError` (and returning no
+    results) with `parallel=True`, `catch_errors=True` and `show_fig` when a
+    simulation failed (#124)
+  - `Simulation_Results.plot(save_fig=True, output_dir=...)` saving the
+    max-profiles figure to the `output_dir` of the object instead of the given
+    `output_dir` (and failing when that directory did not exist) (#61)
+  - `Curve`, `GGmax_Curve`, `Damping_Curve` and `Stress_Curve` converting units
+    inside the caller's array: `strain_unit='1'` (the default of
+    `Stress_Curve`), `damping_unit='1'`, and a `stress_unit` other than 'kPa'.
+    `Stress_Curve` also no longer raises a `TypeError` for an integer array
+    with a `stress_unit` other than 'kPa' (#85)
+  - `Damping_Curve.get_HH_x_param()`/`get_H4_x_param()` and
+    `Multiple_Damping_Curves.get_all_HH_x_params()`/`get_all_H4_x_params()`
+    fitting strain (or damping) values 100 times too small for curves created
+    with `interpolate=True` and `strain_unit='1'` (or `damping_unit='1'`) (#85)
+  - `Curve`, `GGmax_Curve` and `Damping_Curve` with `interpolate=True` and
+    `strain_unit='1'` reading `min_strain` and `max_strain` in unit 1 instead
+    of %, so the default range (1e-4 to 10) gave a strain array from 0.01% to
+    1000%, and the curve was cut off at small strains and flat at large
+    strains. The data is now converted to % before it is interpolated. Code
+    that passes `min_strain` and `max_strain` in unit 1 to get the right range
+    (e.g., 1e-6 and 0.1) needs to pass them in % instead (1e-4 and 10) (related
+    to #85)
+  - `helper_hh_model.fit_HH_x_single_layer()` and
+    `helper_mkz_model.fit_H4_x_single_layer()` subtracting the initial damping
+    inside the caller's array. Through `Damping_Curve.get_HH_x_param()`/
+    `get_H4_x_param()` and `Multiple_Damping_Curves.get_all_HH_x_params()`/
+    `get_all_H4_x_params()` (with `parallel=False`), this shifted the curves
+    down by their initial damping: `raw_data` (the caller's array) and, for
+    curves that are not interpolated, also `damping` and `get_curve_matrix()`.
+    So `show_fig=True` of `get_all_HH_x_params()`/`get_all_H4_x_params()` also
+    plotted the shifted data, unlike with `parallel=True`. The figure of
+    `fit_HH_x_single_layer(show_fig=True)` and
+    `fit_H4_x_single_layer(show_fig=True)` (and so of
+    `Damping_Curve.get_HH_x_param()`/`get_H4_x_param()`) now also shows the
+    damping data as given (it showed the data shifted to start at 0), like
+    `get_all_HH_x_params()`/`get_all_H4_x_params()` (#84)
   - `find_f0()` (and so `Frequency_Spectrum.get_f0()`,
     `Vs_Profile.get_f0_RO()`, and `Vs_Profile.get_f0_BH()`) returning the last
     frequency instead of the peak when the first peak is at the second-to-last
