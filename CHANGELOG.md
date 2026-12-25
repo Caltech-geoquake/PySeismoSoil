@@ -264,6 +264,17 @@
     unpacking error, instead of their own `TypeError` or `ValueError` that
     explains the problem, when `cutoff_freq` is a scalar or does not have 2
     values (#67)
+  - `str()` of a `GOF_Scores` object raising `ZeroDivisionError` when no score
+    has been calculated (e.g., before `calc_scores()` is run). It now shows the
+    average score as `nan` (#65)
+  - `helper_gof_scores.S_()` changing the caller's arrays (it clipped the
+    values below machine epsilon in place) (#45)
+  - `sine_smooth()` raising `IndexError` for spectra with more than about 4490
+    frequencies whose spacing is coarser than `window_span / 1.854305` (about
+    0.16 Hz at the default `window_span=0.3`). It now uses a convolution
+    instead of Python loops, which is also much faster on long spectra (such as
+    those that `GOF_Scores.calc_scores()` smooths), with the same results to
+    within rounding (#44)
   - `helper_hh_calibration.produce_Darendeli_curves()` raising a `TypeError`
     when `strain_in_pct` is not given (the default, `None`, now uses
     `numpy.geomspace(1e-4, 10, 400)` as documented) (#87)
