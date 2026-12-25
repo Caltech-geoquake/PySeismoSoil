@@ -55,6 +55,13 @@
     fewer, or that are shorter than about twice the time that waves take to
     travel through the soil (such as 0.5 s, or a few seconds for soil 1 km
     deep) (#98)
+  - `Site_Effect_Adjustment.run()` no longer accepts `deconv` and `taper`, two
+    undocumented keywords that it passed on to `amplify_motion()` through
+    `**kwargs_to_plot`. It now raises a `TypeError` for them. (`taper=True`
+    already failed on SciPy 1.13 and later, see #69.) To taper the input
+    motion, taper it before creating the `Site_Effect_Adjustment`, e.g.,
+    `Ground_Motion(helper_signal_processing.taper_Tukey(gm.accel), unit='m')`
+    (#90)
   - `Ground_Motion()` now raises a `ValueError` when `unit` is a velocity unit
     ('m/s', 'cm/s') and `motion_type` is not 'veloc', or an acceleration unit
     ('m/s/s', 'cm/s/s', 'gal', 'g') and `motion_type` is not 'accel'. The units
@@ -175,6 +182,12 @@
     when a parameter value is a NumPy `int64` or `float32`, for example, in
     `HH_Param_Multi_Layer` or `MKZ_Param_Multi_Layer` made from an integer or
     float32 array. These values now print as floats, such as `1.0` (#88)
+  - `Site_Effect_Adjustment.run()` documenting `**kwargs_to_plot` as keyword
+    arguments for `matplotlib.pyplot.plot()`, while matplotlib keywords such as
+    `color` raised a `TypeError` (from `amplify_motion()`, which received
+    them). `run()` now has a documented `dpi` parameter (the only plotting
+    option that worked) instead of `**kwargs_to_plot`, so matplotlib keywords
+    raise a `TypeError` from `run()` itself (#90)
   - `helper_hh_calibration.produce_Darendeli_curves()` raising a `TypeError`
     when `strain_in_pct` is not given (the default, `None`, now uses
     `numpy.geomspace(1e-4, 10, 400)` as documented) (#87)
