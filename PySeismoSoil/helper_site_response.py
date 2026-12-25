@@ -480,6 +480,12 @@ def find_f0(x: np.ndarray) -> float:
     Find f_0 in a frequency spectrum (i.e., the frequency corresponding to the
     initial peak).
 
+    The initial peak is where the values first stop rising, after they start to
+    rise. A flat or falling part at the start (such as a small dip of an
+    amplification function at low frequencies) is skipped. If the values never
+    rise, the initial peak is the first one; if they rise until the end, it is
+    the last one.
+
     Parameters
     ----------
     x : np.ndarray
@@ -498,29 +504,17 @@ def find_f0(x: np.ndarray) -> float:
     freq = x[:, 0]
     ampl = x[:, 1]
 
-    ll = len(freq)
+    d_ampl = np.diff(ampl)
+    rising = np.flatnonzero(d_ampl > 0)
+    if rising.size == 0:  # never rises: the first value is the peak
+        return freq[0]
 
-    current_flag = 0  # 1 means d(ampl)/d(freq) > 0; -1 means < 0
-    previous_flag = 1
+    start = rising[0]  # skip a flat or falling part at the start
+    not_rising = np.flatnonzero(d_ampl[start:] <= 0)
+    if not_rising.size == 0:  # rises until the last value
+        return freq[-1]
 
-    for i in range(ll - 1):
-        incre = ampl[i + 1] - ampl[i]
-        if incre > 0:
-            current_flag = 1
-        elif incre == 0:
-            current_flag = 0
-        else:  # incre < 0
-            current_flag = -1
-
-        if (current_flag <= 0) and (previous_flag == 1):
-            break
-
-        previous_flag = current_flag
-
-    if i == ll - 2:  # if the loop above finishes without breaking
-        i += 1
-
-    return freq[i]
+    return freq[start + not_rising[0]]
 
 
 def response_spectra(  # noqa: PLR0915
@@ -579,7 +573,8 @@ def response_spectra(  # noqa: PLR0915
     Raises
     ------
     ValueError
-        When the value of input parameters are incorrect
+        When the value of input parameters are incorrect, such as when the time
+        array in ``accel`` is not evenly spaced
     """
     hlp.check_two_column_format(accel, name='`accel`')
 
@@ -588,7 +583,7 @@ def response_spectra(  # noqa: PLR0915
 
     t_shift = np.roll(t, 1)
     t_step_deviation = (t - t_shift)[1:] - (t - t_shift)[1]
-    if not np.all(t_step_deviation < TIME_STEP_UNIFORMITY_TOL_SEC):
+    if not np.all(np.abs(t_step_deviation) < TIME_STEP_UNIFORMITY_TOL_SEC):
         raise ValueError('Time array within "accel" must be evenly spaced.')
 
     dt = float(t[1] - t[0])
@@ -673,26 +668,26 @@ def response_spectra(  # noqa: PLR0915
     )
 
     if parallel:
-        p = mp.Pool(n_cores)
-        result = p.map(
-            _time_stepping,
-            itertools.product(
-                range(len_wd),
-                [len_a],
-                [A],
-                [B],
-                [C],
-                [D],
-                [A_],
-                [B_],
-                [C_],
-                [D_],
-                [wn],
-                [wd],
-                [xi],
-                [a],
-            ),
-        )
+        with mp.Pool(n_cores) as p:
+            result = p.map(
+                _time_stepping,
+                itertools.product(
+                    range(len_wd),
+                    [len_a],
+                    [A],
+                    [B],
+                    [C],
+                    [D],
+                    [A_],
+                    [B_],
+                    [C_],
+                    [D_],
+                    [wn],
+                    [wd],
+                    [xi],
+                    [a],
+                ),
+            )
     else:
         result = []
         for i in range(len_wd):
@@ -1307,12 +1302,16 @@ def linear_tf(  # noqa: PLR0915
     freq_resolution : float, default=0.05
         Frequency resolution of the frequency spectrum.
     fmax : float, default=30.0
-        Maximum frequency of interest.
+        Maximum frequency of interest. The frequencies are from
+        ``freq_resolution`` up to ``fmax`` (included if it is a multiple of
+        ``freq_resolution``), in steps of ``freq_resolution``.
 
     Returns
     -------
     freq_array : np.ndarray
-        Frequency array, in linear scale.
+        Frequency array, in linear scale: from ``freq_resolution`` up to
+        ``fmax`` (included if it is a multiple of ``freq_resolution``), in
+        steps of ``freq_resolution``.
     AF_ro : np.ndarray
         Amplification with respect to rock outcrop.
     TF_ro : np.ndarray
@@ -1329,6 +1328,12 @@ def linear_tf(  # noqa: PLR0915
         Transfer function (complex-valued) with respect to borehole motion.
     f0_bh : float
         Fundamental frequency of rock outcrop amplification.
+
+    Raises
+    ------
+    ValueError
+        When ``fmax`` is smaller than ``freq_resolution``, so that the
+        frequency array would be empty
 
     Notes
     -----
@@ -1356,8 +1361,16 @@ def linear_tf(  # noqa: PLR0915
             float(rho[k]) * vs_star[k] / (rho[k + 1] * vs_star[k + 1])
         )
 
-    # length of transfer function
-    TF_size = int(np.floor_divide(fmax, freq_resolution))
+    # Length of transfer function. (``np.floor_divide()`` would round down the
+    # exact quotient of the binary floats, e.g., 599 for 30 / 0.05. The small
+    # tolerance keeps a quotient just below a whole number, such as
+    # 0.3 / 0.1 = 2.9999999999999996, from losing a frequency.)
+    TF_size = int(np.floor(fmax / freq_resolution + 1e-6))
+    if TF_size < 1:
+        raise ValueError(
+            f'`fmax` ({fmax}) must not be smaller than `freq_resolution` '
+            f'({freq_resolution}).'
+        )
 
     freq_array = np.linspace(
         freq_resolution, freq_resolution * TF_size, num=TF_size
@@ -2003,6 +2016,12 @@ def compare_two_accel(
     Compare two acceleration time histories: plot comparison figures showing
     two time histories and the transfer function between them.
 
+    Both time histories are first linearly interpolated onto a common time
+    array, which starts at the earlier start time of the two, has the smaller
+    time interval of the two, and ends at the later end time of the two. Where
+    this array goes beyond one record's time range, that record's first or last
+    value is repeated (as ``numpy.interp()`` does).
+
     Parameters
     ----------
     input_accel : np.ndarray
@@ -2076,6 +2095,31 @@ def compare_two_accel(
 
 
 def _align_two_time_arrays(t1: np.ndarray, t2: np.ndarray) -> np.ndarray:
+    """
+    Get a common time array for two evenly spaced time arrays.
+
+    The common time array starts at the earlier start time of the two, has the
+    smaller time interval of the two, and ends at the later end time of the
+    two. (If the later end time is not on this time grid, it ends at the first
+    time step after it.)
+
+    Parameters
+    ----------
+    t1 : np.ndarray
+        The first time array.
+    t2 : np.ndarray
+        The second time array.
+
+    Returns
+    -------
+    np.ndarray
+        The common time array.
+
+    Raises
+    ------
+    ValueError
+        When either time array has fewer than 2 elements
+    """
     hlp.assert_1D_numpy_array(t1)
     hlp.assert_1D_numpy_array(t2)
 
@@ -2088,18 +2132,24 @@ def _align_two_time_arrays(t1: np.ndarray, t2: np.ndarray) -> np.ndarray:
             f'{MIN_NUM_POINTS_IN_TIME_ARRAY} elements.'
         )
 
-    dt1 = t1[1] - t1[0]
-    dt2 = t2[1] - t2[0]
+    # Average over the whole array: the error of a single time step (from
+    # rounding in large times, or in times read from a text file) would add up
+    # over all time steps
+    dt1 = (t1[-1] - t1[0]) / (len(t1) - 1)
+    dt2 = (t2[-1] - t2[0]) / (len(t2) - 1)
 
     tmax1 = t1[-1]
     tmax2 = t2[-1]
 
     dt = min(dt1, dt2)  # use the smaller time interval of the two time array
-    n_time = int(np.ceil(max(tmax1, tmax2) / dt))
-    tmax = dt * n_time  # use the larger end time of the two as the end time
+    t_start = min(t1[0], t2[0])  # use the earlier start time of the two
+    t_end = max(tmax1, tmax2)  # use the later end time of the two
 
-    t_output = np.linspace(dt, tmax, num=n_time)
-    return t_output  # noqa: RET504
+    # The tolerance (0.1% of a time step) keeps rounding (a number of time
+    # steps slightly above a whole number, such as 2.0000000000000004) from
+    # adding a time step past `t_end`
+    n_time = int(np.ceil((t_end - t_start) / dt - 1e-3)) + 1
+    return t_start + dt * np.arange(n_time)
 
 
 def _get_freq_interval(
@@ -2430,6 +2480,46 @@ def _plot_damping_curve_fit(
     return fig, ax
 
 
+def _plot_all_damping_curve_fits(
+        curves_list: list[np.ndarray],
+        params: list[dict[str, float]],
+        func_stress: Callable[[Any, ...], Any],
+) -> Figure:
+    """
+    Plot damping data and curve-fit results of all layers, one per subplot.
+
+    Parameters
+    ----------
+    curves_list : list[np.ndarray]
+        Damping data of each layer. Each needs to have 2 columns (strain and
+        damping ratio), both using % as unit.
+    params : list[dict[str, float]]
+        Fitted parameters of each layer.
+    func_stress : Callable[[Any, ...], Any]
+        The function to calculate stress from strain and model parameters.
+
+    Returns
+    -------
+    Figure
+        The figure
+    """
+    ncol = 4
+    nrow = int(np.ceil(len(curves_list) / ncol))
+    fig = plt.figure(figsize=(ncol * 3, nrow * 3))
+    for j, curve in enumerate(curves_list):
+        ax = plt.subplot(nrow, ncol, j + 1)
+        _plot_damping_curve_fit(
+            curve,
+            params[j],
+            func_stress,
+            fig=fig,
+            ax=ax,
+        )
+
+    fig.tight_layout(pad=0.5, h_pad=0.5, w_pad=0.5)
+    return fig
+
+
 def fit_all_damping_curves(
         curves: np.ndarray | list[np.ndarray],
         func_fit_single_layer: Callable[[Any, ...], Any],
@@ -2510,22 +2600,26 @@ def fit_all_damping_curves(
         Number of CPU cores to use. If None, all cores are used. No effects if
         ``parallel`` is set to False.
     save_fig : bool, default=False
-        Whether to save damping fitting figures to hard drive.
+        Whether to save the figure of the curve fitting results (the figure
+        that ``show_fig`` shows) to hard drive, even if ``show_fig`` is
+        ``False``.
     fig_filename : str | None, default=None
-        Full file name of the figure.
+        Full file name of the figure. Required if ``save_fig`` is ``True``.
     dpi : float, default=100
-        Desired figure resolution. Only effective when ``show_fig`` is
+        Desired figure resolution. Only effective when ``save_fig`` is
         ``True``.
     save_txt : bool, default=False
         Whether to save the fitted parameters as a text file.
     txt_filename : str | None, default=None
-        The name of the text file to save the parameters to.
+        The name of the text file to save the parameters to. Required if
+        ``save_txt`` is ``True``.
     sep : str, default='\t'
         Delimiter to separate columns of data in the output file.
     func_serialize : Callable[[Any, ...], Any] | None, default=None
         The function to serialize the parameters from a dict into a list. Can
         be hh.serialize_params_to_array, or mkz.serialize_params_to_array with
         ``to_files=True`` (for the format of "H4_x_SITE_NAME.txt" files).
+        Required if ``save_txt`` is ``True``.
 
     Returns
     -------
@@ -2537,7 +2631,10 @@ def fit_all_damping_curves(
     TypeError
         The type of the input parameter is incorrect
     ValueError
-        No function for serialization
+        When ``save_txt`` is ``True`` but ``func_serialize`` or
+        ``txt_filename`` is ``None``, or when ``save_fig`` is ``True`` but
+        ``fig_filename`` is ``None``. These are checked before the fitting
+        starts.
     """  # noqa: E501
     if isinstance(curves, np.ndarray):
         _, curves_list = hlp.extract_from_curve_format(curves)
@@ -2563,6 +2660,21 @@ def fit_all_damping_curves(
             'Please check the documentation of this function.',
         )
 
+    # Check the options to save the results before the (possibly long) fitting
+    if save_txt and func_serialize is None:
+        raise ValueError(
+            'Please provide a function to serialize the parameters into a'
+            ' list.',
+        )
+
+    if save_txt and txt_filename is None:
+        raise ValueError(
+            'Please provide `txt_filename` to save the parameters.'
+        )
+
+    if save_fig and fig_filename is None:
+        raise ValueError('Please provide `fig_filename` to save the figure.')
+
     other_params = [
         (
             func_fit_single_layer,
@@ -2579,42 +2691,19 @@ def fit_all_damping_curves(
     ]
 
     if parallel:
-        p = mp.Pool(n_cores)
-        params = p.map(
-            _fit_single_layer_loop,
-            itertools.product(curves_list, other_params),
-        )
+        with mp.Pool(n_cores) as p:
+            params = p.map(
+                _fit_single_layer_loop,
+                itertools.product(curves_list, other_params),
+            )
     else:
         params = []
         for curve in curves_list:
             params.append(_fit_single_layer_loop((curve, other_params[0])))
 
-    if show_fig:
-        ncol = 4
-        nrow = int(np.ceil(len(curves_list) / ncol))
-        fig = plt.figure(figsize=(ncol * 3, nrow * 3))
-        for j, curve in enumerate(curves_list):
-            ax = plt.subplot(nrow, ncol, j + 1)
-            _plot_damping_curve_fit(
-                curve,
-                params[j],
-                func_stress,
-                fig=fig,
-                ax=ax,
-            )
-
-        fig.tight_layout(pad=0.5, h_pad=0.5, w_pad=0.5)
-
-    if show_fig and save_fig:
-        fig.savefig(fig_filename, dpi=dpi)
-
+    # Save the parameters before the figure, so that they are not lost if the
+    # figure cannot be saved (e.g., its folder does not exist)
     if save_txt:
-        if func_serialize is None:
-            raise ValueError(
-                'Please provide a function to serialize the parameters into a'
-                ' list.',
-            )
-
         data_for_file = [func_serialize(param) for param in params]
 
         data_for_file__ = np.column_stack(tuple(data_for_file))
@@ -2624,6 +2713,14 @@ def fit_all_damping_curves(
             fmt=hlp.PARAM_FILE_PRECISION,
             delimiter=sep,
         )
+
+    if show_fig or save_fig:
+        fig = _plot_all_damping_curve_fits(curves_list, params, func_stress)
+        if save_fig:
+            fig.savefig(fig_filename, dpi=dpi)
+
+        if not show_fig:
+            plt.close(fig)  # only created to be saved; don't show it
 
     return params
 

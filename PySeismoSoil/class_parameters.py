@@ -52,7 +52,7 @@ class Parameter(collections.UserDict):
     ----------
     param_dict : dict[str, float]
         Name-value pairs of the parameters.
-    allowable_keys : set[str] | None, default=None
+    allowable_keys : set[str]
         The allowable parameter names of the constitutive model.
     func_stress : StressFunction | None, default=None
         A function to calculate shear stress from the parameters. It is called
@@ -63,7 +63,7 @@ class Parameter(collections.UserDict):
     ----------
     data : dict[str, float]
         The original data, stored as a regular dictionary.
-    allowable_keys : set[str] | None
+    allowable_keys : set[str]
         Same as the input parameter.
     func_stress : StressFunction | None
         A function to calculate shear stress from the parameters.
@@ -77,14 +77,14 @@ class Parameter(collections.UserDict):
     """
 
     data: dict[str, float]
-    allowable_keys: set[str] | None
+    allowable_keys: set[str]
     func_stress: StressFunction | None
 
     def __init__(
             self,
             param_dict: dict[str, float],
             *,
-            allowable_keys: set[str] | None = None,
+            allowable_keys: set[str],
             func_stress: StressFunction | None = None,
     ) -> None:
         if not isinstance(param_dict, dict):
@@ -106,7 +106,9 @@ class Parameter(collections.UserDict):
         super().__init__(param_dict)
 
     def __repr__(self) -> str:
-        return json.dumps(self.data, indent=2).replace('"', '')
+        # Convert the NumPy scalars that `json` cannot encode (such as
+        # `np.int64` and `np.float32`) to float
+        return json.dumps(self.data, indent=2, default=float).replace('"', '')
 
     def __setitem__(self, key: str, item: float) -> None:
         if key not in self.allowable_keys:
@@ -216,7 +218,7 @@ class Parameter(collections.UserDict):
             self,
             figsize: tuple[float, float] | None = None,
             dpi: float = 100,
-            **kwargs_to_matplotlib: dict[Any, Any],  # noqa: ARG002
+            **kwargs_to_matplotlib: dict[Any, Any],
     ) -> tuple[Figure, list[Axes]]:
         """
         Plot G/Gmax and damping curves from the model parameters
@@ -251,13 +253,13 @@ class Parameter(collections.UserDict):
         fig = plt.figure(figsize=figsize, dpi=dpi)
         ax = [None, None]
         ax[0] = plt.subplot(121)
-        ax[0].semilogx(strain, GGmax)
+        ax[0].semilogx(strain, GGmax, **kwargs_to_matplotlib)
         ax[0].grid(ls=':')
         ax[0].set_xlabel('Strain [%]')
         ax[0].set_ylabel('G/Gmax')
 
         ax[1] = plt.subplot(122)
-        ax[1].semilogx(strain, damping)
+        ax[1].semilogx(strain, damping, **kwargs_to_matplotlib)
         ax[1].grid(ls=':')
         ax[1].set_xlabel('Strain [%]')
         ax[1].set_ylabel('Damping [%]')
