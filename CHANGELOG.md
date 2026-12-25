@@ -259,6 +259,11 @@
     that its first step is too long, such as 0, 0.006667, 0.013333, 0.02 for
     150 Hz. Such a record is now also rejected; give `Ground_Motion` only the
     motion (one column) and the exact `dt` instead (#66)
+  - The band-pass and band-stop filters (`helper_signal_processing.bandpass()`
+    and `bandstop()`, and the `Ground_Motion` methods) raising Python's generic
+    unpacking error, instead of their own `TypeError` or `ValueError` that
+    explains the problem, when `cutoff_freq` is a scalar or does not have 2
+    values (#67)
   - `helper_hh_calibration.produce_Darendeli_curves()` raising a `TypeError`
     when `strain_in_pct` is not given (the default, `None`, now uses
     `numpy.geomspace(1e-4, 10, 400)` as documented) (#87)
