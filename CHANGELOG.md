@@ -33,6 +33,16 @@
   - `Batch_Simulation.run(catch_errors=True)` now prints the message of each
     `ValueError` that it catches (such as the error output of the nonlinear
     kernel), instead of only "Warning: ValueError encountered." (#124)
+  - `raw_data` of `Curve`, `GGmax_Curve`, `Damping_Curve` and `Stress_Curve` is
+    now a copy of the input array (not the array itself), in the same units as
+    the other attributes: strain and damping in %, and stress in kPa. With
+    `interpolate=True`, it used to keep the units of the input (e.g., strain in
+    unit 1 for `strain_unit='1'`), although `plot(plot_interpolated=False)`
+    plots it on a "Strain [%]" axis and the damping fits take it in %. The
+    other attributes (`strain`, `values`, `GGmax`, `damping`, `stress`) are no
+    longer views of `raw_data` (they were with `interpolate=False`).
+    `raw_data`, `strain` and `values` are now float arrays, even for integer
+    input (#85)
   - `Ground_Motion()` now raises a `ValueError` when `unit` is a velocity unit
     ('m/s', 'cm/s') and `motion_type` is not 'veloc', or an acceleration unit
     ('m/s/s', 'cm/s/s', 'gal', 'g') and `motion_type` is not 'accel'. The units
@@ -102,6 +112,37 @@
   - `Simulation_Results.plot(save_fig=True, output_dir=...)` saving the
     max-profiles figure to the `output_dir` of the object instead of the given
     `output_dir` (and failing when that directory did not exist) (#61)
+  - `Curve`, `GGmax_Curve`, `Damping_Curve` and `Stress_Curve` converting units
+    inside the caller's array: `strain_unit='1'` (the default of
+    `Stress_Curve`), `damping_unit='1'`, and a `stress_unit` other than 'kPa'.
+    `Stress_Curve` also no longer raises a `TypeError` for an integer array
+    with a `stress_unit` other than 'kPa' (#85)
+  - `Damping_Curve.get_HH_x_param()`/`get_H4_x_param()` and
+    `Multiple_Damping_Curves.get_all_HH_x_params()`/`get_all_H4_x_params()`
+    fitting strain (or damping) values 100 times too small for curves created
+    with `interpolate=True` and `strain_unit='1'` (or `damping_unit='1'`) (#85)
+  - `Curve`, `GGmax_Curve` and `Damping_Curve` with `interpolate=True` and
+    `strain_unit='1'` reading `min_strain` and `max_strain` in unit 1 instead
+    of %, so the default range (1e-4 to 10) gave a strain array from 0.01% to
+    1000%, and the curve was cut off at small strains and flat at large
+    strains. The data is now converted to % before it is interpolated. Code
+    that passes `min_strain` and `max_strain` in unit 1 to get the right range
+    (e.g., 1e-6 and 0.1) needs to pass them in % instead (1e-4 and 10) (related
+    to #85)
+  - `helper_hh_model.fit_HH_x_single_layer()` and
+    `helper_mkz_model.fit_H4_x_single_layer()` subtracting the initial damping
+    inside the caller's array. Through `Damping_Curve.get_HH_x_param()`/
+    `get_H4_x_param()` and `Multiple_Damping_Curves.get_all_HH_x_params()`/
+    `get_all_H4_x_params()` (with `parallel=False`), this shifted the curves
+    down by their initial damping: `raw_data` (the caller's array) and, for
+    curves that are not interpolated, also `damping` and `get_curve_matrix()`.
+    So `show_fig=True` of `get_all_HH_x_params()`/`get_all_H4_x_params()` also
+    plotted the shifted data, unlike with `parallel=True`. The figure of
+    `fit_HH_x_single_layer(show_fig=True)` and
+    `fit_H4_x_single_layer(show_fig=True)` (and so of
+    `Damping_Curve.get_HH_x_param()`/`get_H4_x_param()`) now also shows the
+    damping data as given (it showed the data shifted to start at 0), like
+    `get_all_HH_x_params()`/`get_all_H4_x_params()` (#84)
   - `helper_hh_calibration.produce_Darendeli_curves()` raising a `TypeError`
     when `strain_in_pct` is not given (the default, `None`, now uses
     `numpy.geomspace(1e-4, 10, 400)` as documented) (#87)
