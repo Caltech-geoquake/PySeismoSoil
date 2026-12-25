@@ -120,6 +120,16 @@ def test_loading_data__invalid_input(
         GM(np.array([1, 2, 3, 4, 5]), **kwargs)
 
 
+def test_loading_data__kwargs_to_genfromtxt(tmp_path: Path) -> None:
+    # The extra keyword arguments (here, `skip_header`) are passed on to
+    # `numpy.genfromtxt()`
+    file_name = tmp_path / 'accel_with_header.txt'
+    file_name.write_text('time\taccel\n0.01\t0.0\n0.02\t1.0\n0.03\t-2.0\n')
+    gm = GM(str(file_name), unit='m/s/s', skip_header=1)
+    assert np.allclose(gm.accel, [[0.01, 0.0], [0.02, 1.0], [0.03, -2.0]])
+    assert gm.pga == pytest.approx(2.0)
+
+
 @pytest.mark.parametrize(
     ('unit', 'motion_type', 'factor_to_SI'),
     [
@@ -275,6 +285,54 @@ def test_filter(
     gm = GM(str(f_dir / 'sample_accel.txt'), unit='m')
     filtered = filter_motion(gm, cutoff_freq=cutoff_freq, show_fig=True)
     assert isinstance(filtered, GM)
+
+
+@pytest.mark.parametrize(
+    ('filter_motion', 'cutoff_freq'),
+    [
+        pytest.param(GM.highpass, 0.5, id='high_pass'),
+        pytest.param(GM.lowpass, 2.0, id='low_pass'),
+        pytest.param(GM.bandpass, [0.5, 5.0], id='band_pass'),
+        pytest.param(GM.bandstop, [0.5, 5.0], id='band_stop'),
+    ],
+)
+def test_filter__zero_phase(
+        filter_motion: Callable[..., GM], cutoff_freq: float | list[float]
+) -> None:
+    # The filters are zero-phase: the peak of a symmetric pulse stays at the
+    # same time after filtering
+    t = np.arange(2001) * 0.01
+    pulse = np.exp(-(((t - 10.0) / 0.2) ** 2))  # peak at t = 10 s
+    gm = GM(np.column_stack((t, pulse)), unit='m')
+    filtered = filter_motion(gm, cutoff_freq=cutoff_freq)
+
+    assert np.allclose(filtered.accel[:, 0], t)
+    t_peak = t[np.argmax(np.abs(filtered.accel[:, 1]))]
+    assert t_peak == pytest.approx(10.0)
+
+
+@pytest.mark.parametrize(
+    ('filter_motion', 'cutoff_freq'),
+    [
+        pytest.param(GM.highpass, 1.0, id='high_pass'),
+        pytest.param(GM.lowpass, 5.0, id='low_pass'),
+        pytest.param(GM.bandpass, [2.0, 5.0], id='band_pass'),
+        pytest.param(GM.bandstop, [2.0, 5.0], id='band_stop'),
+    ],
+)
+def test_filter__motion_shorter_than_default_padlen(
+        filter_motion: Callable[..., GM], cutoff_freq: float | list[float]
+) -> None:
+    t = np.arange(150) * 0.01
+    gm = GM(np.column_stack((t, np.sin(2 * np.pi * 3.0 * t))), unit='m')
+
+    # The motion must have more time steps than the pad length (150)
+    with pytest.raises(ValueError, match='greater than padlen'):
+        filter_motion(gm, cutoff_freq=cutoff_freq)
+
+    filtered = filter_motion(gm, cutoff_freq=cutoff_freq, padlen=None)
+    assert filtered.accel.shape == gm.accel.shape
+    assert np.all(np.isfinite(filtered.accel))
 
 
 def test_amplify_via_profile() -> None:

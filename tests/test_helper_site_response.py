@@ -1,6 +1,10 @@
+import multiprocessing.pool
+import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 import scipy.stats
@@ -190,6 +194,38 @@ def test_response_spectra() -> None:
     assert np.allclose(SA, SA_bench, rtol=0.0001, atol=0.0)
 
 
+@pytest.mark.parametrize(
+    't',
+    [
+        pytest.param(
+            [0.0, 0.01, 0.02, 0.03, 0.05, 0.07, 0.09], id='steps_grow'
+        ),
+        pytest.param(
+            [0.0, 0.01, 0.02, 0.03, 0.035, 0.04, 0.045], id='steps_shrink'
+        ),
+    ],
+)
+def test_response_spectra__time_steps_not_even(t: list[float]) -> None:
+    accel = np.column_stack((t, np.ones(len(t))))
+    with pytest.raises(ValueError, match='must be evenly spaced'):
+        sr.response_spectra(accel, T_min=0.01, T_max=1, n_pts=5)
+
+
+def test_response_spectra__parallel_closes_pool(
+        created_pools: list[multiprocessing.pool.Pool],
+) -> None:
+    accel = np.genfromtxt(f_dir / 'sample_accel.txt')
+    result = sr.response_spectra(accel, n_pts=4, parallel=True, n_cores=2)
+
+    assert len(created_pools) == 1
+    created_pools[0].join()  # raises `ValueError` if the pool is still running
+
+    # Same results as without parallel computing
+    result_serial = sr.response_spectra(accel, n_pts=4)
+    for array, array_serial in zip(result, result_serial, strict=True):
+        assert np.allclose(array, array_serial)
+
+
 def test_find_f0() -> None:
     data, _ = hlp.read_two_column_stuff(
         str(f_dir / 'two_column_data_example.txt')
@@ -203,6 +239,86 @@ def test_find_f0() -> None:
 
     assert f0_incr == pytest.approx(0.3, abs=1e-7)  # monotonically increasing
     assert f0_decr == pytest.approx(0.1, abs=1e-7)  # monotonically decreasing
+
+
+@pytest.mark.parametrize(
+    ('freq', 'ampl', 'f0_benchmark'),
+    [
+        pytest.param(
+            [0.1, 0.2, 0.3],
+            [1, 3, 2],
+            0.2,
+            id='peak_at_the_second_of_3_points',
+        ),
+        pytest.param(
+            [1, 2, 3, 4],
+            [0.5, 1, 2, 1],
+            3,
+            id='peak_at_the_second_to_last_point',
+        ),
+        pytest.param(
+            [1, 2, 3, 4], [1, 0.9, 2, 1], 3, id='small_dip_at_the_start'
+        ),
+        pytest.param([1, 2, 3, 4], [1, 1, 2, 1], 3, id='flat_at_the_start'),
+        pytest.param([1, 2, 3, 4], [1, 2, 2, 1], 2, id='flat_peak'),
+        pytest.param([1], [2], 1, id='one_point'),
+    ],
+)
+def test_find_f0__initial_peak(
+        freq: list[float], ampl: list[float], f0_benchmark: float
+) -> None:
+    f0 = sr.find_f0(np.array([freq, ampl], dtype=float).T)
+    assert f0 == pytest.approx(f0_benchmark, abs=1e-7)
+
+
+@pytest.mark.parametrize(
+    ('fmax', 'freq_resolution', 'n_freq', 'last_freq'),
+    [
+        pytest.param(30, 0.05, 600, 30, id='defaults'),
+        pytest.param(30, 0.1, 300, 30, id='30_Hz_in_steps_of_0.1'),
+        pytest.param(10, 0.1, 100, 10, id='10_Hz_in_steps_of_0.1'),
+        pytest.param(20, 0.2, 100, 20, id='20_Hz_in_steps_of_0.2'),
+        pytest.param(15, 0.5, 30, 15, id='15_Hz_in_steps_of_0.5'),
+        # 0.3 / 0.1 is 2.9999999999999996
+        pytest.param(0.3, 0.1, 3, 0.3, id='quotient_just_below_3'),
+        pytest.param(10.07, 0.1, 100, 10, id='fmax_not_a_multiple'),
+    ],
+)
+def test_linear_tf__frequency_array_up_to_fmax(
+        fmax: float, freq_resolution: float, n_freq: int, last_freq: float
+) -> None:
+    vs_profile = np.array([[10.0, 0.0], [200.0, 1000.0]]).T
+    freq = sr.linear_tf(
+        vs_profile, show_fig=False, fmax=fmax, freq_resolution=freq_resolution
+    )[0]
+
+    # `freq_resolution`, 2 * `freq_resolution`, ..., up to `fmax`
+    assert len(freq) == n_freq
+    assert np.allclose(freq, np.linspace(freq_resolution, last_freq, n_freq))
+
+
+@pytest.mark.parametrize(
+    ('fmax', 'freq_resolution'),
+    [
+        pytest.param(0.03, 0.05, id='fmax_below_freq_resolution'),
+        pytest.param(30, 31, id='freq_resolution_above_fmax'),
+    ],
+)
+def test_linear_tf__empty_frequency_array_raises_error(
+        fmax: float, freq_resolution: float
+) -> None:
+    vs_profile = np.array([[10.0, 0.0], [200.0, 1000.0]]).T
+    expected_message = (
+        f'`fmax` ({fmax}) must not be smaller than `freq_resolution` '
+        f'({freq_resolution}).'
+    )
+    with pytest.raises(ValueError, match=re.escape(expected_message)):
+        sr.linear_tf(
+            vs_profile,
+            show_fig=False,
+            fmax=fmax,
+            freq_resolution=freq_resolution,
+        )
 
 
 def test_get_xi_rho() -> None:
@@ -536,20 +652,44 @@ def test_fit_all_damping_curves__success() -> None:
     assert len(res[0]) == 9  # HH model: 9 parameters
 
 
+def _fit_single_layer__must_not_run(
+        *_args: Any, **_kwargs: Any
+) -> dict[str, float]:
+    # For errors that should be raised before any fitting runs
+    pytest.fail('The fitting ran before the error was raised.')
+
+
 @pytest.mark.parametrize(
-    ('kwargs', 'exception', 'match'),
+    ('kwargs', 'func_fit_single_layer', 'exception', 'match'),
     [
         pytest.param(
-            {'func_serialize': None},
+            {'save_txt': True, 'func_serialize': None},
+            _fit_single_layer__must_not_run,
             ValueError,
             'provide a function to serialize',
             id='no_func_serialize',
         ),
         pytest.param(
+            {'save_txt': True, 'func_serialize': hh.serialize_params_to_array},
+            _fit_single_layer__must_not_run,
+            ValueError,
+            'provide `txt_filename`',
+            id='no_txt_filename',
+        ),
+        pytest.param(
+            {'save_fig': True},
+            _fit_single_layer__must_not_run,
+            ValueError,
+            'provide `fig_filename`',
+            id='no_fig_filename',
+        ),
+        pytest.param(
             {
+                'save_txt': True,
                 'txt_filename': '1.txt',  # no effect anyways
                 'func_serialize': mkz.serialize_params_to_array,
             },
+            hh.fit_HH_x_single_layer,
             AssertionError,
             None,
             id='incorrect_func_serialize',
@@ -558,6 +698,7 @@ def test_fit_all_damping_curves__success() -> None:
 )
 def test_fit_all_damping_curves__exception(
         kwargs: dict[str, Any],
+        func_fit_single_layer: Callable[..., dict[str, float]],
         exception: type[Exception],
         match: str | None,
 ) -> None:
@@ -566,13 +707,96 @@ def test_fit_all_damping_curves__exception(
     with pytest.raises(exception, match=match):
         sr.fit_all_damping_curves(
             [curve],
+            func_fit_single_layer,
+            hh.tau_HH,
+            pop_size=1,
+            n_gen=1,
+            **kwargs,
+        )
+
+
+@pytest.mark.parametrize(
+    'show_fig',
+    [
+        pytest.param(False, id='save_only'),
+        pytest.param(True, id='show_and_save'),
+    ],
+)
+def test_fit_all_damping_curves__save_fig(
+        tmp_path: Path,
+        *,
+        show_fig: bool,
+) -> None:
+    curve = np.genfromtxt(f_dir / 'curve_FKSH14.txt')[:, 2:4]
+    fig_filename = tmp_path / 'fit.png'
+    n_open_figs = len(plt.get_fignums())
+    sr.fit_all_damping_curves(
+        [curve],
+        hh.fit_HH_x_single_layer,
+        hh.tau_HH,
+        pop_size=1,
+        n_gen=1,
+        show_fig=show_fig,
+        save_fig=True,
+        fig_filename=str(fig_filename),
+    )
+    assert fig_filename.is_file()
+
+    # The figure stays open only if it is to be shown
+    n_new_figs = 1 if show_fig else 0
+    assert len(plt.get_fignums()) == n_open_figs + n_new_figs
+
+
+def test_fit_all_damping_curves__params_saved_if_fig_cannot_be_saved(
+        tmp_path: Path,
+) -> None:
+    curve = np.genfromtxt(f_dir / 'curve_FKSH14.txt')[:, 2:4]
+    txt_filename = tmp_path / 'HH_x.txt'
+    with pytest.raises(FileNotFoundError):
+        sr.fit_all_damping_curves(
+            [curve],
             hh.fit_HH_x_single_layer,
             hh.tau_HH,
             pop_size=1,
             n_gen=1,
+            save_fig=True,
+            fig_filename=str(tmp_path / 'no_such_folder' / 'fit.png'),
             save_txt=True,
-            **kwargs,
+            txt_filename=str(txt_filename),
+            func_serialize=hh.serialize_params_to_array,
         )
+
+    assert np.genfromtxt(txt_filename).shape == (9,)  # HH: 9 parameters
+
+
+def test_fit_all_damping_curves__parallel_closes_pool(
+        created_pools: list[multiprocessing.pool.Pool],
+) -> None:
+    curve = np.genfromtxt(f_dir / 'curve_FKSH14.txt')[:, 2:4]
+    params = sr.fit_all_damping_curves(
+        [curve.copy(), curve.copy()],
+        hh.fit_HH_x_single_layer,
+        hh.tau_HH,
+        pop_size=1,
+        n_gen=1,
+        parallel=True,
+        n_cores=2,
+    )
+
+    assert len(created_pools) == 1
+    created_pools[0].join()  # raises `ValueError` if the pool is still running
+
+    # Same results as without parallel computing
+    params_serial = sr.fit_all_damping_curves(
+        [curve.copy(), curve.copy()],
+        hh.fit_HH_x_single_layer,
+        hh.tau_HH,
+        pop_size=1,
+        n_gen=1,
+    )
+    assert len(params) == 2
+    for param, param_serial in zip(params, params_serial, strict=True):
+        assert param == pytest.approx(param_serial)
 
 
 def test_plot_site_amp() -> None:
@@ -586,25 +810,89 @@ def test_plot_site_amp() -> None:
     sr._plot_site_amp(input_motion, output_motion, None, None)
 
 
+def test_compare_two_accel__time_histories_are_the_records() -> None:
+    # The record starts at t = 0, and the plotted time histories keep its
+    # first sample (#96)
+    accel = np.genfromtxt(f_dir / 'sample_accel.txt')
+    _, ax = sr.compare_two_accel(accel, accel)
+    lines = ax[0].get_lines()
+    assert len(lines) == 2  # the input and the output
+    for line in lines:
+        assert line.get_xdata().shape == accel[:, 0].shape
+        assert np.allclose(line.get_xdata(), accel[:, 0])
+        assert np.allclose(line.get_ydata(), accel[:, 1])
+
+
 T1 = np.array([0.01, 0.02, 0.03, 0.04, 0.05])
+T2 = np.array([0.0, 0.02, 0.04])
 
 
 @pytest.mark.parametrize(
-    ('t2', 'benchmark'),
+    ('t1', 't2', 'benchmark'),
     [
         pytest.param(
+            T1,
             np.array([0.1, 0.2, 0.3]),
             np.linspace(0.01, 0.3, num=int(0.3 / 0.01)),
             id='not_identical_arrays',
         ),
-        pytest.param(T1.copy(), T1.copy(), id='identical_arrays'),
+        pytest.param(T1, T1, T1, id='identical_arrays'),
+        pytest.param(  # the last element is 0.30000000000000004 (#96)
+            np.arange(1, 4) * 0.1,
+            np.arange(1, 4) * 0.1,
+            np.array([0.1, 0.2, 0.3]),
+            id='identical_arrays_with_rounding_error',
+        ),
+        pytest.param(
+            np.array([0.0, 0.01, 0.02, 0.03]),
+            np.array([0.0, 0.01, 0.02, 0.03]),
+            np.array([0.0, 0.01, 0.02, 0.03]),
+            id='identical_arrays_starting_at_0',
+        ),
+        pytest.param(
+            np.array([5.0, 5.5, 6.0, 6.5]),
+            np.array([5.0, 5.5, 6.0, 6.5]),
+            np.array([5.0, 5.5, 6.0, 6.5]),
+            id='identical_arrays_starting_at_5',
+        ),
+        pytest.param(  # the first time step is 0.004999999997380655
+            43200 + np.arange(3001) * 0.005,
+            43200 + np.arange(3001) * 0.005,
+            np.linspace(43200, 43215, num=3001),
+            id='identical_arrays_with_large_times',
+        ),
+        pytest.param(  # the first time step is 0.003333, not 1/300
+            np.round(np.arange(9001) / 300, 6),
+            np.round(np.arange(9001) / 300, 6),
+            np.linspace(0, 30, num=9001),
+            id='identical_arrays_with_6_decimals',
+        ),
+        pytest.param(  # t1 is 30000.0000048 time steps of t2 long
+            43200 + np.arange(3001) * 0.01,
+            43204 + np.arange(21) * 0.001,
+            np.linspace(43200, 43230, num=30001),
+            id='different_time_steps_with_large_times',
+        ),
+        pytest.param(
+            T1,
+            T2,
+            np.linspace(0.0, 0.05, num=6),
+            id='different_start_times',
+        ),
+        pytest.param(
+            T2,
+            np.array([0.005, 0.015, 0.025, 0.035, 0.045]),
+            np.linspace(0.0, 0.05, num=6),
+            id='end_time_not_on_the_time_grid',
+        ),
     ],
 )
 def test_align_two_time_arrays__normal_case(
-        t2: np.ndarray, benchmark: np.ndarray
+        t1: np.ndarray, t2: np.ndarray, benchmark: np.ndarray
 ) -> None:
-    t_ = sr._align_two_time_arrays(T1.copy(), t2)
-    assert np.allclose(t_, benchmark)
+    t_ = sr._align_two_time_arrays(t1.copy(), t2.copy())
+    assert t_.shape == benchmark.shape
+    assert np.allclose(t_, benchmark, rtol=0, atol=1e-6)
 
 
 def test_align_two_time_arrays__failure__length_less_than_2() -> None:
