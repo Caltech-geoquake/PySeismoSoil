@@ -62,6 +62,12 @@
     motion, taper it before creating the `Site_Effect_Adjustment`, e.g.,
     `Ground_Motion(helper_signal_processing.taper_Tukey(gm.accel), unit='m')`
     (#90)
+  - `Ground_Motion.compare()` and `helper_site_response.compare_two_accel()`
+    now interpolate the two records onto a time array that starts at the
+    earlier start time of the two records, instead of at the time step. The
+    time histories in the figure now start there (e.g., at 0 for records that
+    start at 0), and the transfer function is computed from a different number
+    of samples, so its frequency points shift slightly (#96)
   - `Ground_Motion()` now raises a `ValueError` when `unit` is a velocity unit
     ('m/s', 'cm/s') and `motion_type` is not 'veloc', or an acceleration unit
     ('m/s/s', 'cm/s/s', 'gal', 'g') and `motion_type` is not 'accel'. The units
@@ -188,6 +194,11 @@
     them). `run()` now has a documented `dpi` parameter (the only plotting
     option that worked) instead of `**kwargs_to_plot`, so matplotlib keywords
     raise a `TypeError` from `run()` itself (#90)
+  - `Ground_Motion.compare()` and `helper_site_response.compare_two_accel()`
+    dropping the first sample of records that start at 0, filling the time from
+    the time step to the start of records that start later with copies of their
+    first value, and (because of rounding in the time columns) sometimes adding
+    time steps past the end of both records (#96)
   - `helper_hh_calibration.produce_Darendeli_curves()` raising a `TypeError`
     when `strain_in_pct` is not given (the default, `None`, now uses
     `numpy.geomspace(1e-4, 10, 400)` as documented) (#87)
