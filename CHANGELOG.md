@@ -25,6 +25,14 @@
     equivalent-linear or nonlinear simulation with such a profile needs G/Gmax
     and damping curves (or parameters) for this material number too. (Before,
     every simulation with such a profile raised a `ValueError`) (#106)
+  - `Nonlinear_Simulation()` now raises a `TypeError` when `G_param` or
+    `xi_param` is not an `HH_Param_Multi_Layer` object, such as an
+    `MKZ_Param_Multi_Layer` object, which the docstrings said it accepted. The
+    nonlinear kernel (NLHH) reads only HH parameters, so `run()` failed with
+    MKZ parameters (#124)
+  - `Batch_Simulation.run(catch_errors=True)` now prints the message of each
+    `ValueError` that it catches (such as the error output of the nonlinear
+    kernel), instead of only "Warning: ValueError encountered." (#124)
   - `Ground_Motion()` now raises a `ValueError` when `unit` is a velocity unit
     ('m/s', 'cm/s') and `motion_type` is not 'veloc', or an acceleration unit
     ('m/s/s', 'cm/s/s', 'gal', 'g') and `motion_type` is not 'accel'. The units
@@ -74,6 +82,26 @@
   - `Vs_Profile(add_halfspace=True)` leaving material number 0 on the old last
     layer, so the new profile failed the format check, e.g.,
     `Vs_Profile(prof.vs_profile)` raised a `ValueError` (#106)
+  - `Nonlinear_Simulation.run()` not checking the exit status of the nonlinear
+    kernel: when the kernel failed, `run()` read its empty output files and
+    failed with an unrelated `ValueError`. It now raises a `ValueError` that
+    includes the error output of the kernel (such as
+    `forrtl: severe (24): end-of-file during read`), and keeps the files of the
+    simulation in `sim_dir`. `Batch_Simulation(catch_errors=True)` still
+    catches this error (#124)
+  - `Nonlinear_Simulation.run()` leaving the working directory changed to
+    `sim_dir` when it failed. With `Batch_Simulation(catch_errors=True)`, the
+    next simulations then created their directories inside that `sim_dir`,
+    unless `base_output_dir` was an absolute path (#124)
+  - `Batch_Simulation.run()` adding an `output_dir` (or `sim_dir`) key to the
+    caller's `options` dict (with `parallel=False`), so that using the dict
+    again for a nonlinear batch raised a `TypeError` (#101)
+  - `Batch_Simulation.run()` raising an `AttributeError` (and returning no
+    results) with `parallel=True`, `catch_errors=True` and `show_fig` when a
+    simulation failed (#124)
+  - `Simulation_Results.plot(save_fig=True, output_dir=...)` saving the
+    max-profiles figure to the `output_dir` of the object instead of the given
+    `output_dir` (and failing when that directory did not exist) (#61)
   - `helper_hh_calibration.produce_Darendeli_curves()` raising a `TypeError`
     when `strain_in_pct` is not given (the default, `None`, now uses
     `numpy.geomspace(1e-4, 10, 400)` as documented) (#87)
