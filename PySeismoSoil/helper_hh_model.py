@@ -374,8 +374,12 @@ def serialize_params_to_array(param: dict[str, float]) -> np.ndarray:
     param_array : np.ndarray
         A numpy array of shape (9,) containing the parameters of the HH model
         in the order specified above.
+
+    Raises
+    ------
+    ValueError
+        When ``param`` does not have 9 values
     """
-    assert len(param) == NUM_HH_PARAMS
     order = [
         'gamma_t',
         'a',
@@ -387,6 +391,13 @@ def serialize_params_to_array(param: dict[str, float]) -> np.ndarray:
         'Tmax',
         'd',
     ]
+    if len(param) != NUM_HH_PARAMS:
+        msg = (
+            f'HH parameters must have {NUM_HH_PARAMS} values '
+            f'({", ".join(order)}), but there are {len(param)}.'
+        )
+        raise ValueError(msg)
+
     param_array = [param[key] for key in order]
 
     return np.array(param_array)
@@ -409,9 +420,20 @@ def deserialize_array_to_params(array: np.ndarray) -> dict[str, float]:
     -------
     param : dict[str, float]
         The dictionary with parameter name as keys and values as values.
+
+    Raises
+    ------
+    ValueError
+        When ``array`` does not have 9 values
     """
     hlp.assert_1D_numpy_array(array)
-    assert len(array) == NUM_HH_PARAMS
+    if len(array) != NUM_HH_PARAMS:
+        msg = (
+            f'HH parameters must have {NUM_HH_PARAMS} values (gamma_t, a, '
+            'gamma_ref, beta, s, Gmax, mu, Tmax, d), but there are '
+            f'{len(array)}.'
+        )
+        raise ValueError(msg)
 
     param = {}
     param['gamma_t'] = array[0]

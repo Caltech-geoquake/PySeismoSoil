@@ -69,25 +69,30 @@ def test_serialize_params_to_array__success() -> None:
 
 
 @pytest.mark.parametrize(
-    ('param', 'exception'),
+    ('param', 'exception', 'match'),
     [
         pytest.param(
             {'test': 2},
-            AssertionError,
+            ValueError,
+            re.escape(
+                'MKZ parameters must have 4 values (gamma_ref, s, beta, '
+                'Gmax), but there are 1.'
+            ),
             id='incorrect_number_of_dict_items',
         ),
         pytest.param(
             # should be "Gmax"
             {'gamma_ref': 1, 's': 1, 'beta': 1, 'Gmax__': 1},
             KeyError,
+            "^'Gmax'$",
             id='only_one_key_name_is_wrong',
         ),
     ],
 )
 def test_serialize_params_to_array__failure(
-        param: dict[str, float], exception: type[Exception]
+        param: dict[str, float], exception: type[Exception], match: str
 ) -> None:
-    with pytest.raises(exception):
+    with pytest.raises(exception, match=match):
         mkz.serialize_params_to_array(param)
 
 
@@ -119,7 +124,7 @@ def test_deserialize_array_to_params__success() -> None:
 def test_deserialize_array_to_params__failure(
         array: list[float] | np.ndarray,
         exception: type[Exception],
-        match: str | None,
+        match: str,
 ) -> None:
     with pytest.raises(exception, match=match):
         mkz.deserialize_array_to_params(array)
