@@ -66,8 +66,14 @@ def _replace(
         pytest.param(
             _replace(DATA_2_COLUMNS, (2, 1), np.nan),
             ValueError,
-            'should contain no NaN values',
+            'should contain no NaN or infinite values',
             id='NaN_values',
+        ),
+        pytest.param(
+            _replace(DATA_2_COLUMNS, (2, 1), np.inf),
+            ValueError,
+            'should contain no NaN or infinite values',
+            id='infinite_values',
         ),
         pytest.param(
             np.array([['10', 'x'], ['0', '800']]),
@@ -131,6 +137,12 @@ def _replace(
             ValueError,
             'either 2 or 5 columns',
             id='incorrect_number_of_columns',
+        ),
+        pytest.param(
+            np.empty((0, 2)),
+            ValueError,
+            'should have at least one layer',
+            id='no_layers',
         ),
     ],
 )

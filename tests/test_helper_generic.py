@@ -69,6 +69,13 @@ def test_check_two_column_format() -> None:
     ):
         hlp.check_two_column_format(np.ones((2, 3)), '_b_')
 
+    for value in (np.nan, np.inf):
+        with pytest.raises(
+            ValueError,
+            match=re.escape('_c_ should contain no NaN or infinite values.'),
+        ):
+            hlp.check_two_column_format(np.array([[1, value]]), '_c_')
+
 
 def test_find_closest_index() -> None:
     array = [1, 2, 3]
