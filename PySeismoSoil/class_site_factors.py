@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal
 
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.interpolate import RegularGridInterpolator
+from scipy.interpolate import griddata
 
 from PySeismoSoil.class_frequency_spectrum import Frequency_Spectrum
 
@@ -562,19 +562,17 @@ class Site_Factors:
             ref_points: list[tuple[float, float, float]],
             values: list[list[float]],
             interp_points: tuple[float, float, float],
+            method: Literal['linear', 'nearest', 'cubic'] = 'linear',
     ) -> np.ndarray:
         """
-        Trilinear interpolation within a cuboid.
-
-        The result does not depend on the order of the reference points.
+        High-dimensional interpolation.
 
         Parameters
         ----------
         ref_points : list[tuple[float, float, float]]
             Coordinates of reference points at which the values are given by
             ``values``. Each element of ``ref_points`` is the coordinate of a
-            point as a tuple. They must be the 8 corners of a cuboid whose
-            edges are parallel to the axes, in any order.
+            point as a tuple.
         values : list[list[float]]
             Values of interest corresponding to each reference point. There can
             be different versions of values at the reference points (for
@@ -595,6 +593,9 @@ class Site_Factors:
         interp_points : tuple[float, float, float]
             Point at which you want to know the value. Only one point is
             allowed at a time.
+        method : Literal['linear', 'nearest', 'cubic'], default='linear'
+            Method of interpolation. See documentation of
+            ``scipy.interpolate.griddata``.
 
         Returns
         -------
@@ -609,25 +610,20 @@ class Site_Factors:
         assert len(ref_points) == len(values)
         assert len(interp_points) == NUM_INTERP_DIMENSIONS
 
-        # The two coordinates of the cuboid along each axis, and the position
-        # of each reference point (0 or 1) along each axis
-        axes, positions = zip(
-            *(
-                np.unique(coordinates, return_inverse=True)
-                for coordinates in zip(*ref_points, strict=True)
-            ),
-            strict=True,
-        )
-        assert len(set(zip(*positions, strict=True))) == NUM_REFERENCE_GRIDS
+        values = np.array(values)
 
-        values_ = np.array(values)
-        values_on_grid = np.empty((2, 2, 2, values_.shape[1]))
-        values_on_grid[positions] = values_
+        if isinstance(interp_points, list):
+            interp_points = tuple(interp_points)
 
-        interpolator = RegularGridInterpolator(
-            axes, values_on_grid, method='linear'
-        )
-        return interpolator(interp_points).reshape(-1)
+        n = len(values[0])
+        interp_result = []
+        for i in range(n):
+            res = griddata(
+                ref_points, values[:, i], interp_points, method=method
+            )
+            interp_result.append(res.flatten()[0])
+
+        return np.array(interp_result)
 
     @staticmethod
     def _plot_interp(
