@@ -665,7 +665,16 @@ def test_calc_damping_from_stress_strain__initial_damping_almost_0() -> None:
     stress = np.array([274768, 304917, 336106, 369023, 403429])
     Gmax = 3102980000.0
     damping = sr.calc_damping_from_stress_strain(strain_in_1, stress, Gmax)
-    assert damping[0] >= 0.0  # make sure it is >= 0
+    assert damping[0] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_calc_damping_from_stress_strain__negative_damping_set_to_0() -> None:
+    # G/Gmax increases with strain here (1, 1.5, 2), so the damping formula
+    # gives negative values (about 0, -0.106, -0.141), which are set to 0
+    strain_in_1 = np.array([0.1, 0.2, 0.3])
+    stress = np.array([1.0, 3.0, 6.0])
+    damping = sr.calc_damping_from_stress_strain(strain_in_1, stress, 10.0)
+    assert np.allclose(damping, [0, 0, 0], rtol=0.0, atol=1e-12)
 
 
 def test_fit_all_damping_curves__success() -> None:

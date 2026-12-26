@@ -221,10 +221,10 @@ def test_fit_MKZ() -> None:
         fitted_curve[:, 4],
         fitted_curve[:, 5],
     )
-    r2_1 = stats.linregress(GGmax_1, GGmax_fitted_1)[2]
-    r2_2 = stats.linregress(GGmax_2, GGmax_fitted_2)[2]
-    assert r2_1 >= 0.99
-    assert r2_2 >= 0.99
+    r_squared_1 = stats.linregress(GGmax_1, GGmax_fitted_1).rvalue ** 2
+    r_squared_2 = stats.linregress(GGmax_2, GGmax_fitted_2).rvalue ** 2
+    assert r_squared_1 >= 0.99
+    assert r_squared_2 >= 0.99
 
 
 def test_fit_H4_x_single_layer__input_array_unchanged() -> None:

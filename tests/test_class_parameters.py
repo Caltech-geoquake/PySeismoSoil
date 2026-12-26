@@ -177,6 +177,24 @@ def test_get_damping__actual_HH_x_parameter_from_profile_350_750_01() -> None:
     HH_x = _HH_param_from_column(params)
     damping = HH_x.get_damping(strain_in_pct=np.logspace(-4, 1, num=50))
 
+    # Regression benchmark: values computed with this library. It catches
+    # unintended changes in the calculation. (After an intended change, compute
+    # these values again.)
+    # fmt: off
+    damping_regression_bench = [
+        0.0000, 0.2321, 0.4131, 0.5673, 0.7107, 0.8540,
+        1.0049, 1.1690, 1.3511, 1.5552, 1.7850, 2.0440,
+        2.3357, 2.6636, 3.0310, 3.4412, 3.8971, 4.4013,
+        4.9559, 5.5622, 6.2209, 6.9314, 7.6919, 8.4996,
+        9.3499, 10.2373, 11.1545, 12.0931, 13.0436, 13.9953,
+        14.9365, 15.8548, 16.7370, 17.5691, 18.3367, 19.0246,
+        19.6182, 20.1035, 20.4684, 20.7041, 20.8063, 20.7756,
+        20.6179, 20.3433, 19.9646, 19.4953, 18.9483, 18.3349,
+        17.6643, 16.9440,
+    ]
+    # fmt: on
+    assert np.allclose(damping, damping_regression_bench, atol=1e-4, rtol=0.0)
+
     # fmt: off
     damping_bench = [
         1.6815, 1.70007, 1.72351, 1.75306, 1.79029, 1.83716,
@@ -191,15 +209,36 @@ def test_get_damping__actual_HH_x_parameter_from_profile_350_750_01() -> None:
     ]
     # fmt: on
 
-    # The error could be high, due to curve-fitting errors of genetic
-    # algorithms
-    assert np.allclose(damping, damping_bench, atol=7.0, rtol=0.0)
+    # This checks the overall level and shape of the damping curve. The
+    # benchmark starts at about 1.7% at the smallest strain, where the model
+    # gives 0, so it looks like the target curve that the parameters were
+    # fitted to, not the output of the model. The tolerance is therefore high:
+    # just above the current largest difference (2.97 percentage points).
+    assert np.allclose(damping, damping_bench, atol=3.0, rtol=0.0)
 
 
 def test_get_damping__0th_layer_of_actual_H4_x_param_from_IBTH17() -> None:
     params = np.array([0.00062111, 0, 0.60001, 1.797])
     H4_x = _H4_param_from_column(params)
     damping = H4_x.get_damping(strain_in_pct=np.geomspace(0.0001, 6, num=50))
+
+    # Regression benchmark: values computed with this library. It catches
+    # unintended changes in the calculation. (After an intended change, compute
+    # these values again.)
+    # fmt: off
+    damping_regression_bench = [
+        0.0000, 0.2678, 0.4768, 0.6531, 0.8141, 0.9716,
+        1.1337, 1.3067, 1.4951, 1.7029, 1.9335, 2.1899,
+        2.4750, 2.7917, 3.1425, 3.5299, 3.9560, 4.4227,
+        4.9314, 5.4830, 6.0779, 6.7154, 7.3944, 8.1128,
+        8.8674, 9.6543, 10.4689, 11.3056, 12.1583, 13.0207,
+        13.8859, 14.7472, 15.5980, 16.4321, 17.2439, 18.0282,
+        18.7808, 19.4981, 20.1775, 20.8172, 21.4159, 21.9733,
+        22.4896, 22.9655, 23.4023, 23.8014, 24.1648, 24.4944,
+        24.7924, 25.0610,
+    ]
+    # fmt: on
+    assert np.allclose(damping, damping_regression_bench, atol=1e-4, rtol=0.0)
 
     # fmt: off
     damping_bench = [
@@ -215,7 +254,12 @@ def test_get_damping__0th_layer_of_actual_H4_x_param_from_IBTH17() -> None:
     ]
     # fmt: on
 
-    assert np.allclose(damping, damping_bench, atol=7.0, rtol=0.0)
+    # This checks the overall level and shape of the damping curve. The
+    # benchmark starts at about 2.3% at the smallest strain, where the model
+    # gives 0, so it looks like the target curve that the parameters were
+    # fitted to, not the output of the model. The tolerance is therefore high:
+    # just above the current largest difference (4.24 percentage points).
+    assert np.allclose(damping, damping_bench, atol=4.5, rtol=0.0)
 
 
 def test_plot_curves() -> None:
