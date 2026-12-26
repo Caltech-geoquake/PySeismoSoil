@@ -750,8 +750,12 @@ class Multiple_Curves:
             return self.curves[i]
 
         if isinstance(i, slice):
-            # return an object of the same class, filled with the sliced data
-            return self.__class__(self.curves[i])
+            # Return an object of the same class, filled with the sliced data.
+            # It keeps the delimiter (which only the subclasses have), but not
+            # the original file name. Otherwise, a slice would save its results
+            # to the same default output file as the full object.
+            kwargs = {'sep': self._sep} if hasattr(self, '_sep') else {}
+            return self.__class__(self.curves[i], **kwargs)
 
         raise TypeError(f'Indices must be integers or slices, not {type(i)}')
 
@@ -1168,9 +1172,13 @@ class Multiple_Damping_Curves(Multiple_Curves):
         txt_filename : str | None, default=None
             File name of the text file to save HH parameters. If the object is
             created via a "curve" text file, then ``txt_filename`` can be None
-            and the output filename will be determined automatically.
+            and the output filename will be determined automatically. A slice
+            of such an object (e.g., ``foo[:4]``) does not keep the original
+            file name, so it needs ``txt_filename``.
         sep : str | None, default=None
-            Delimiter to separate columns of data in the output file.
+            Delimiter to separate columns of data in the output file. If
+            ``None``, the ``sep`` that this object was created with is used. A
+            slice keeps the ``sep`` of the original object.
         save_fig : bool, default=False
             Whether to save the figure of the curve fitting results (the figure
             that ``show_fig`` shows) to hard drive, even if ``show_fig`` is
@@ -1178,7 +1186,9 @@ class Multiple_Damping_Curves(Multiple_Curves):
         fig_filename : str | None, default=None
             Full file name of the figure. If the object is created via a
             "curve" text file, then ``fig_filename`` can be None, and the
-            output figure name will be determined automatically.
+            output figure name will be determined automatically. A slice of
+            such an object (e.g., ``foo[:4]``) does not keep the original file
+            name, so it needs ``fig_filename``.
         dpi : float, default=100
             Figure resolution.
 
@@ -1293,8 +1303,12 @@ class Multiple_Damping_Curves(Multiple_Curves):
             File name of the text file to save H4 parameters. If the object is
             created via a "curve" text file, then ``txt_filename`` can be
             ``None`` and the output filename will be determined automatically.
+            A slice of such an object (e.g., ``foo[:4]``) does not keep the
+            original file name, so it needs ``txt_filename``.
         sep : str | None, default=None
-            Delimiter to separate columns of data in the output file.
+            Delimiter to separate columns of data in the output file. If
+            ``None``, the ``sep`` that this object was created with is used. A
+            slice keeps the ``sep`` of the original object.
         save_fig : bool, default=False
             Whether to save the figure of the curve fitting results (the figure
             that ``show_fig`` shows) to hard drive, even if ``show_fig`` is
@@ -1302,7 +1316,9 @@ class Multiple_Damping_Curves(Multiple_Curves):
         fig_filename : str | None, default=None
             Full file name of the figure. If the object is created via a
             "curve" text file, then ``fig_filename`` can be None, and the
-            output figure name will be determined automatically.
+            output figure name will be determined automatically. A slice of
+            such an object (e.g., ``foo[:4]``) does not keep the original file
+            name, so it needs ``fig_filename``.
         dpi : float, default=100
             Figure resolution
 
@@ -1373,14 +1389,17 @@ class Multiple_Damping_Curves(Multiple_Curves):
         Raises
         ------
         ValueError
-            When this object is not created from a text file
+            When this object is not created from a text file (for example, when
+            it is a slice of another object)
         """
         if self._filename is None:
-            raise ValueError(
-                'Please make sure to create this object from '
-                'a text file, so that there is an original file '
-                'name to work with.',
+            argument = 'txt_filename' if extension == 'txt' else 'fig_filename'
+            msg = (
+                f'Please provide `{argument}`. It can only be determined '
+                'automatically if this object was created from a text file, '
+                'and not from a list of curves or by slicing another object.'
             )
+            raise ValueError(msg)
 
         file_name_ = Path(self._filename).stem
         site_name = file_name_[6:] if 'curve_' in file_name_ else file_name_
