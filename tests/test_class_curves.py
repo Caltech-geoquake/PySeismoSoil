@@ -355,9 +355,13 @@ def test_multiple_damping_curves() -> None:
     assert isinstance(mdc_slice[0], Damping_Curve)
 
     # Test append
-    with pytest.raises(TypeError, match='`curve` should be a numpy array'):
-        # use an incorrect type
-        mdc[2] = GGmax_Curve(str(f_dir / 'curve_FKSH14.txt'))
+    GGmax_data = np.genfromtxt(f_dir / 'curve_FKSH14.txt')[:, :2]
+    GGmax_curve = GGmax_Curve(GGmax_data)  # a curve, but of an incorrect type
+    with pytest.raises(TypeError, match='new `item` must be of type'):
+        mdc[2] = GGmax_curve
+
+    with pytest.raises(TypeError, match='new `item` must be of type'):
+        mdc.append(GGmax_curve)
 
     assert len(mdc) == 4
     mdc.append(mdc_3)

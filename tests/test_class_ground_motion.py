@@ -232,7 +232,7 @@ def test_integration__real_world_example() -> None:
     displ_cumtrapz = np.append(
         0, sp.integrate.cumulative_trapezoid(veloc_[:, 1], dx=gm.dt)
     )
-    r = np.corrcoef(displ_cumtrapz, displ)[1, 1]  # cross-correlation
+    r = np.corrcoef(displ_cumtrapz, displ)[0, 1]  # cross-correlation
     assert r >= 0.999
 
 
