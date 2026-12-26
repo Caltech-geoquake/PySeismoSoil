@@ -353,6 +353,10 @@
     or PGA, so that `get_amplification()` failed later with an unrelated error.
     They now raise a `ValueError` that names the NaN input, also with
     `lenient=True` (#93)
+  - `Site_Factors()` and `Site_Effect_Adjustment()` rejecting z1 between 750 m
+    and 900 m for Vs30 between 400 m/s and 450 m/s, although there are site
+    factors for this range. The limit was a leftover from an older version of
+    the data (#104)
   - `calc_GGmax_from_stress_strain()` and `calc_damping_from_stress_strain()`
     returning a wrong curve when the strain or the stress array has only one
     value and the other one has more. They now raise a `ValueError` when the
