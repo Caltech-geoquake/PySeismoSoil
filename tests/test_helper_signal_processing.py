@@ -6,7 +6,9 @@ import numpy as np
 import pytest
 
 import PySeismoSoil.helper_generic as hlp
+import PySeismoSoil.helper_gof_scores as gof
 import PySeismoSoil.helper_signal_processing as sig
+from PySeismoSoil.class_ground_motion import Ground_Motion
 
 f_dir = Path(__file__).resolve().parent / 'files'
 
@@ -272,3 +274,53 @@ def test_band_filters__invalid_cutoff_freq(
     signal = np.column_stack((t, np.sin(t)))
     with pytest.raises(error, match=match):
         filter_signal(signal, cutoff_freq)
+
+
+def _random_record(seed: int, n: int, dt: float) -> np.ndarray:
+    accel = np.random.default_rng(seed).normal(scale=2.0, size=n)
+    return np.column_stack((np.arange(n) * dt, accel))
+
+
+@pytest.mark.parametrize(
+    'record',
+    [
+        pytest.param(np.genfromtxt(f_dir / 'sample_accel.txt'), id='sample'),
+        pytest.param(_random_record(0, 5000, 0.01), id='random_dt_0.01'),
+        pytest.param(_random_record(1, 2047, 0.005), id='random_dt_0.005'),
+        pytest.param(_random_record(2, 300, 1 / 30), id='random_dt_1_over_30'),
+        pytest.param(_random_record(3, 3, 0.02), id='3_time_steps'),
+        pytest.param(_random_record(4, 2, 0.02), id='2_time_steps'),
+    ],
+)
+def test_cumulative_Arias_intensity__same_as_loop(record: np.ndarray) -> None:
+    # The step-by-step definition of the Arias intensity
+    t, a = record.T
+    dt = t[1] - t[0]
+    a_sq = a**2.0
+    Ia = np.zeros(len(a))
+    for i in range(1, len(a)):
+        Ia[i] = Ia[i - 1] + np.pi / (2 * 9.81) * a_sq[i - 1] * dt
+
+    expected = np.column_stack((t, Ia))
+
+    # The results must be identical, not only close
+    assert np.array_equal(sig.cumulative_Arias_intensity(record), expected)
+
+    Ia_gof, Ia_peak_gof = gof.calc_AriasIntensity(record)
+    assert np.array_equal(Ia_gof, expected)
+    assert Ia_peak_gof == Ia[-1]
+
+    gm = Ground_Motion(record, unit='m')
+    assert np.array_equal(gm.Arias_Intensity, expected)
+    assert np.array_equal(gm.Arias_Intensity_normalized[:, 1], Ia / Ia[-1])
+    assert gm.peak_Arias_Intensity == Ia[-1]
+
+
+def test_cumulative_Arias_intensity__one_time_step() -> None:
+    # The time interval is unknown
+    record = np.array([[0.0, 1.0]])
+    with pytest.raises(IndexError):
+        sig.cumulative_Arias_intensity(record)
+
+    with pytest.raises(IndexError):
+        gof.calc_AriasIntensity(record)

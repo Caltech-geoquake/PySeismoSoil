@@ -270,8 +270,8 @@ def calc_AriasIntensity(
     Returns
     -------
     Ia : np.ndarray
-        Arias intensity duration as a function of time (unit: m/s^2) It also
-        has two columns.
+        Arias intensity duration as a function of time (unit: m/s). It also has
+        two columns.
     Ia_peak : float
         The maximum value of the Ia duration, which is also the value of the
         last element in the Ia duration array.
@@ -281,21 +281,8 @@ def calc_AriasIntensity(
     - Original Matlab code (c) Jian Shi, 2/17/2015
     - Ported to Python by Flora Xia, 02/2024
     """
-    g = 9.81
-
-    t = accel_in_SI_unit[:, 0]
-    a = accel_in_SI_unit[:, 1]
-    n = a.shape[0]
-
-    dt = t[1] - t[0]
-    Ia = np.zeros(n)
-    a_sq = a**2.0
-
-    for ix in range(1, n):
-        Ia[ix] = Ia[ix - 1] + np.pi / (2 * g) * a_sq[ix - 1] * dt
-
-    Ia_peak = float(Ia[-1])
-    Ia = np.column_stack((t, Ia))
+    Ia = sp.cumulative_Arias_intensity(accel_in_SI_unit)
+    Ia_peak = float(Ia[-1, 1])
 
     return Ia, Ia_peak
 

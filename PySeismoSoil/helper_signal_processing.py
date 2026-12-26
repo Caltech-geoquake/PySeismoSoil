@@ -645,6 +645,37 @@ def taper_Tukey(input_signal: np.ndarray, width: float = 0.05) -> np.ndarray:
     return output
 
 
+def cumulative_Arias_intensity(accel_in_SI_unit: np.ndarray) -> np.ndarray:
+    """
+    Calculate the cumulative Arias intensity, pi / (2g) * integral of a^2 dt,
+    of an acceleration time history.
+
+    Parameters
+    ----------
+    accel_in_SI_unit : np.ndarray
+        Acceleration in SI unit (i.e., m/s^2). It needs to be in two columns,
+        with the first column being time array, and the second column being
+        acceleration.
+
+    Returns
+    -------
+    Ia : np.ndarray
+        Arias intensity as a function of time (unit: m/s). It also has two
+        columns. The intensity is 0 at the first time step, and the value at
+        each later time step does not include the acceleration at that step.
+    """
+    g = 9.81  # unit: m/s/s
+
+    t = accel_in_SI_unit[:, 0]
+    a = accel_in_SI_unit[:, 1]
+
+    dt = t[1] - t[0]
+    increments = np.pi / (2 * g) * a[:-1] ** 2.0 * dt
+    Ia = np.concatenate(([0.0], np.cumsum(increments, dtype=np.float64)))
+
+    return np.column_stack((t, Ia))
+
+
 def calc_transfer_function(
         input_signal: np.ndarray,
         output_signal: np.ndarray,
