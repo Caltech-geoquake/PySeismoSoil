@@ -62,12 +62,6 @@
     motion, taper it before creating the `Site_Effect_Adjustment`, e.g.,
     `Ground_Motion(helper_signal_processing.taper_Tukey(gm.accel), unit='m')`
     (#90)
-  - `Site_Factors` (and so `Site_Effect_Adjustment`) now uses trilinear
-    interpolation between the 8 reference points around the given Vs30, z1, and
-    PGA. Before, it interpolated within one tetrahedron of a triangulation of
-    these points, so that the result depended on how the points were split. For
-    150 points, the largest change of the Fourier amplification factors was
-    2.6% for the median point, and 17% in the worst case (#105, #100)
   - `Ground_Motion.compare()` and `helper_site_response.compare_two_accel()`
     now interpolate the two records onto a time array that starts at the
     earlier start time of the two records, instead of at the time step. The
@@ -117,13 +111,6 @@
     the Arias intensity with one shared function,
     `helper_signal_processing.cumulative_Arias_intensity()`, which uses
     `np.cumsum()` instead of a Python loop. The results are identical (#46)
-  - The cross-correlation score d10 (`helper_gof_scores.d_10()`, and
-    `GOF_Scores.calc_scores(score_cross_correlation=True)`) is now
-    `10 * (1 - max(r, 0))`, where `r` is the normalized cross-correlation: 0 is
-    a perfect match, like in the other scores, and 10 is no (or a negative)
-    correlation. It was `1 / (10 * |r|)`, which was higher for a worse match,
-    and which did not see a difference in sign. It now also uses `fmin` and
-    `fmax`, which it ignored before (#43)
   - Tests that were too weak to catch errors are now stricter: the MKZ fitting
     test checks R^2 (it checked r), the damping curves of two actual sets of
     parameters (HH and H4) are compared with regression benchmarks, and the
@@ -366,10 +353,6 @@
     or PGA, so that `get_amplification()` failed later with an unrelated error.
     They now raise a `ValueError` that names the NaN input, also with
     `lenient=True` (#93)
-  - `Site_Factors()` and `Site_Effect_Adjustment()` rejecting z1 between 750 m
-    and 900 m for Vs30 between 400 m/s and 450 m/s, although there are site
-    factors for this range. The limit was a leftover from an older version of
-    the data (#104)
   - `calc_GGmax_from_stress_strain()` and `calc_damping_from_stress_strain()`
     returning a wrong curve when the strain or the stress array has only one
     value and the other one has more. They now raise a `ValueError` when the
