@@ -510,29 +510,16 @@ class Ground_Motion:
         Returns the intensity time series, peak intensity, and T5_95 (time
         interval from 5% Arias intensity to 95% Arias intensity).
         """
-        g = 9.81
-
         if motion == 'accel':
-            t = self.accel[:, 0]
-            a = self.accel[:, 1]
+            time_history = self.accel
         elif motion == 'veloc':
-            t = self.veloc[:, 0]
-            a = self.veloc[:, 1]
+            time_history = self.veloc
         elif motion == 'displ':
-            t = self.displ[:, 0]
-            a = self.displ[:, 1]
+            time_history = self.displ
 
-        n = len(a)
-
-        dt = t[1] - t[0]
-        Ia_1col = np.zeros(n)
-        a_sq = a**2.0
-
-        for i in range(1, n):
-            Ia_1col[i] = Ia_1col[i - 1] + np.pi / (2 * g) * a_sq[i - 1] * dt
-
+        Ia = sig.cumulative_Arias_intensity(time_history)
+        t, Ia_1col = Ia.T
         Ia_peak = float(Ia_1col[-1])
-        Ia = np.column_stack((t, Ia_1col))
         Ia_norm_1col = Ia_1col / Ia_peak  # normalized
         Ia_norm = np.column_stack((t, Ia_norm_1col))
 
