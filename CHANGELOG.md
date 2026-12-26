@@ -371,6 +371,9 @@
     two-column data reporting infinite values as NaN. The docstring of
     `Vs_Profile` now says that `damping_unit` and `density_unit` only apply to
     5-column data (#107)
+  - A comment in `helper_hh_calibration._optimization_kernel()` that described
+    the lower bound of gamma_t in the last attempt incorrectly. The code does
+    not change (#113)
 
 ## [0.7.1] - 2026-10-11
 
