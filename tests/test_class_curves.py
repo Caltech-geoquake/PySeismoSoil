@@ -1,3 +1,5 @@
+import operator
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -769,3 +771,108 @@ def test_init_multiple_GGmax_damping_curves() -> None:
     mgc_, mdc_ = mgdc.get_MGC_MDC_objects()
     assert np.allclose(mgc_.get_curve_matrix(), mgc.get_curve_matrix())
     assert np.allclose(mdc_.get_curve_matrix(), mdc.get_curve_matrix())
+
+
+@pytest.mark.parametrize(
+    'save_txt',
+    [
+        pytest.param(
+            lambda curves, file_name: curves.get_curve_matrix(
+                save_to_file=True, full_file_name=file_name
+            ),
+            id='curve_matrix',
+        ),
+        pytest.param(
+            lambda curves, file_name: curves.get_all_HH_x_params(
+                pop_size=1, n_gen=1, save_txt=True, txt_filename=file_name
+            ),
+            id='HH_x',
+        ),
+        pytest.param(
+            lambda curves, file_name: curves.get_all_H4_x_params(
+                pop_size=1, n_gen=1, save_txt=True, txt_filename=file_name
+            ),
+            id='H4_x',
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    'sep', [pytest.param('\t', id='tab'), pytest.param(',', id='comma')]
+)
+def test_multiple_damping_curves__slice_keeps_sep(
+        tmp_path: Path,
+        save_txt: Callable[[Multiple_Damping_Curves, str], object],
+        sep: str,
+) -> None:
+    curve_file = tmp_path / 'curve_FKSH14.txt'
+    np.savetxt(
+        curve_file, np.genfromtxt(f_dir / 'curve_FKSH14.txt'), delimiter=sep
+    )
+    curves = Multiple_Damping_Curves(str(curve_file), sep=sep)
+
+    output_file = tmp_path / 'output.txt'
+    save_txt(curves[1:4][:2], str(output_file))  # a slice of a slice
+    first_line = output_file.read_text(encoding='utf-8').splitlines()[0]
+    other_sep = {'\t': ',', ',': '\t'}[sep]
+    assert sep in first_line
+    assert other_sep not in first_line
+
+
+def test_multiple_GGmax_curves__slice_keeps_sep(tmp_path: Path) -> None:
+    curve_file = tmp_path / 'curve_FKSH14.csv'
+    np.savetxt(
+        curve_file, np.genfromtxt(f_dir / 'curve_FKSH14.txt'), delimiter=','
+    )
+    curves = Multiple_GGmax_Curves(str(curve_file), sep=',')[:2]
+    output_file = tmp_path / 'output.csv'
+    curve_matrix = curves.get_curve_matrix(
+        save_to_file=True, full_file_name=str(output_file)
+    )
+    assert np.allclose(np.genfromtxt(output_file, delimiter=','), curve_matrix)
+
+
+@pytest.mark.parametrize(
+    'get_all_params',
+    [
+        pytest.param(Multiple_Damping_Curves.get_all_HH_x_params, id='HH_x'),
+        pytest.param(Multiple_Damping_Curves.get_all_H4_x_params, id='H4_x'),
+    ],
+)
+@pytest.mark.parametrize(
+    ('save_option', 'missing_argument'),
+    [
+        pytest.param('save_txt', 'txt_filename', id='save_txt'),
+        pytest.param('save_fig', 'fig_filename', id='save_fig'),
+    ],
+)
+@pytest.mark.parametrize(
+    'get_curves',
+    [
+        pytest.param(operator.itemgetter(slice(2)), id='slice'),
+        pytest.param(
+            lambda mdc: Multiple_Damping_Curves(mdc.curves[:2]), id='list'
+        ),
+    ],
+)
+def test_HH_x_or_H4_x_fit_multi_layer__no_default_output_file_name(
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        get_all_params: Callable[..., object],
+        save_option: str,
+        missing_argument: str,
+        get_curves: Callable[
+            [Multiple_Damping_Curves], Multiple_Damping_Curves
+        ],
+) -> None:
+    monkeypatch.chdir(tmp_path)  # the default output files are saved here
+    mdc = Multiple_Damping_Curves(str(f_dir / 'curve_FKSH14.txt'))
+    expected_message = (
+        f'Please provide `{missing_argument}`. It can only be determined '
+        'automatically if this object was created from a text file'
+    )
+    with pytest.raises(ValueError, match=re.escape(expected_message)):
+        get_all_params(
+            get_curves(mdc), pop_size=1, n_gen=1, **{save_option: True}
+        )
+
+    assert list(tmp_path.iterdir()) == []
