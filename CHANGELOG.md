@@ -62,6 +62,12 @@
     motion, taper it before creating the `Site_Effect_Adjustment`, e.g.,
     `Ground_Motion(helper_signal_processing.taper_Tukey(gm.accel), unit='m')`
     (#90)
+  - `Site_Factors` (and so `Site_Effect_Adjustment`) now uses trilinear
+    interpolation between the 8 reference points around the given Vs30, z1, and
+    PGA. Before, it interpolated within one tetrahedron of a triangulation of
+    these points, so that the result depended on how the points were split. For
+    150 points, the largest change of the Fourier amplification factors was
+    2.6% for the median point, and 17% in the worst case (#105, #100)
   - `Ground_Motion.compare()` and `helper_site_response.compare_two_accel()`
     now interpolate the two records onto a time array that starts at the
     earlier start time of the two records, instead of at the time step. The
