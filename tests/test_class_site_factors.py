@@ -2,7 +2,6 @@ import itertools
 
 import numpy as np
 import pytest
-from scipy.interpolate import RegularGridInterpolator
 
 from PySeismoSoil.class_frequency_spectrum import Frequency_Spectrum as FS
 from PySeismoSoil.class_site_factors import Site_Factors as SF
@@ -82,27 +81,59 @@ def test_find_neighbors() -> None:
     assert locations[2] == (0, 1)
 
 
-def test_interpolate() -> None:
-    def f(x: float, y: float, z: float) -> float:
-        return x + y + z
-
+@pytest.mark.parametrize(
+    'order',
+    [
+        pytest.param([0, 1, 2, 3, 4, 5, 6, 7], id='original_order'),
+        pytest.param([0, 1, 2, 3, 5, 6, 4, 7], id='another_order'),
+        pytest.param([7, 6, 5, 4, 3, 2, 1, 0], id='reversed_order'),
+    ],
+)
+@pytest.mark.parametrize(
+    ('point', 'expected_product'),
+    [
+        pytest.param((1.5, 15, 150), 3375, id='center'),
+        pytest.param((1.2, 13, 190), 1.2 * 13 * 190, id='inside'),
+        pytest.param((1.2, 20, 200), 1.2 * 20 * 200, id='on_an_edge'),
+        pytest.param((2, 10, 200), 4000, id='at_a_corner'),
+    ],
+)
+def test_interpolate(
+        order: list[int],
+        point: tuple[float, float, float],
+        expected_product: float,
+) -> None:
     x = [1, 2]
     y = [10, 20]
     z = [100, 200]
 
-    vertices = list(itertools.product(x, y, z))
-    point = (1.5, 15, 150)  # point at which you want to know the value
-
-    data = f(*np.meshgrid(x, y, z, indexing='ij', sparse=False))
-    my_interpolating_function = RegularGridInterpolator((x, y, z), data)
-
-    benchmark = my_interpolating_function(point)
-
-    values_at_vertices = [[f(*vertex)] for vertex in vertices]
-
+    # Trilinear interpolation is exact for `x * y * z` (unlike interpolation
+    # in tetrahedra, which is only exact for functions such as `x + y + z`)
+    vertices = [list(itertools.product(x, y, z))[i] for i in order]
+    values_at_vertices = [[a * b * c, a + b + c] for a, b, c in vertices]
     answer = SF._interpolate(vertices, values_at_vertices, point)
+    assert np.allclose(answer, [expected_product, sum(point)])
 
-    assert answer == benchmark
+
+def test_get_amplification__trilinear_interpolation() -> None:
+    # Compare with a weighted average of the 8 reference curves
+    Vs30, z1, PGA = 265, 128, 0.25
+    weights = [
+        {250: 0.7, 300: 0.3},
+        {75: 22 / 75, 150: 53 / 75},
+        {0.2: 0.5, 0.3: 0.5},
+    ]
+    sf = SF(Vs30, z1, PGA)
+    amplif = sf.get_amplification().spectrum
+    expected = np.zeros_like(amplif)
+    for grid_point in itertools.product(*weights):
+        weight = np.prod([
+            w[v] for w, v in zip(weights, grid_point, strict=True)
+        ])
+        _, curve = SF._query('amplif', *grid_point, data_dir=sf.dir_amplif)
+        expected += weight * curve[: len(expected)]
+
+    assert np.allclose(amplif, expected, rtol=1e-10, atol=0.0)
 
 
 def test_site_factors__assert_data_type() -> None:
