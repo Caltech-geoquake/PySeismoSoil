@@ -56,10 +56,11 @@ class Vs_Profile:
         their G/Gmax and damping curves.)
 
     damping_unit : Literal['1', '%'], default='1'
-        The unit for the damping ratio.
+        The unit for the damping ratio in ``data``. It only applies to 5-column
+        data.
     density_unit : DensityUnit, default='kg/m^3'
-        The unit for the mass density of soils. It can be 'kg/m^3', 'g/cm^3',
-        'kg/m3', or 'g/cm3'.
+        The unit for the mass density of soils in ``data``. It can be 'kg/m^3',
+        'g/cm^3', 'kg/m3', or 'g/cm3'. It only applies to 5-column data.
     sep : str, default='\t'
         Delimiter character for reading the text file. If ``data`` is supplied
         as a numpy array, this parameter is ignored.
@@ -82,15 +83,18 @@ class Vs_Profile:
     vs_profile : np.ndarray
         The full 5-column Vs profile data. If the supplied Vs profile only has
         2 columns, damping and density and material numbers are automatically
-        filled in. The damping and density values are automatically converted
-        to have SI units.
+        filled in. The damping always has the unit 1 (not %), and the density
+        always has the unit kg/m^3, regardless of ``damping_unit`` and
+        ``density_unit``.
     vs30 : float
         The Vs30 value of this profile. (Definition of Vs30: reciprocal of the
         weighted average travel time through the top 30 m.) Unit: m/s.
     damping_unit : str
-        Same meaning as the input parameter.
+        Same meaning as the input parameter. (It is not the unit of the damping
+        in ``vs_profile``.)
     density_unit : str
-        Same meaning as the input parameter.
+        Same meaning as the input parameter. (It is not the unit of the density
+        in ``vs_profile``.)
     z_max : float
         Maximum depth of the profile. Unit: m.
     n_layer : int
@@ -164,7 +168,7 @@ class Vs_Profile:
                 )
 
             full_data = np.column_stack((thk, vs, xi, rho, material_number))
-        elif n_col == hlp.NUM_COLUMNS_OF_FULL_VS_PROFILE:
+        else:  # 5 columns, as checked by `check_Vs_profile_format()`
             xi = data_[:, 2]
             rho = data_[:, 3]
             if (
@@ -195,11 +199,6 @@ class Vs_Profile:
                 data_[:, 2] /= 100.0  # percent --> 1
 
             full_data = data_
-        else:
-            raise ValueError(
-                'The dimension of the input data is wrong. It '
-                'should have two or five columns.',
-            )
 
         if add_halfspace and thk[-1] != 0:
             last_row = full_data[-1, :]

@@ -493,7 +493,7 @@ def check_two_column_format(
         raise ValueError(f'{name} should only contain numeric elements.')
 
     if check_status == CHECK_STATUS_NOT_FINITE:
-        raise ValueError(f'{name} should contain no NaN values.')
+        raise ValueError(f'{name} should contain no NaN or infinite values.')
 
     if ensure_non_negative and check_status == CHECK_STATUS_NEGATIVE:
         raise ValueError(f'{name} should have all non-negative values.')
@@ -526,7 +526,7 @@ def check_Vs_profile_format(data: Any) -> None:
         raise ValueError('`data` should only contain numeric elements.')
 
     if check_status == CHECK_STATUS_NOT_FINITE:
-        raise ValueError('`data` should contain no NaN values.')
+        raise ValueError('`data` should contain no NaN or infinite values.')
 
     if data.ndim != NDIM_2D_ARRAY:
         raise ValueError('`data` should be a 2D numpy array.')
@@ -540,6 +540,9 @@ def check_Vs_profile_format(data: Any) -> None:
             f'{NUM_COLUMNS_THICKNESS_AND_VS} or '
             f'{NUM_COLUMNS_OF_FULL_VS_PROFILE} columns.'
         )
+
+    if data.shape[0] == 0:
+        raise ValueError('`data` should have at least one layer.')
 
     thk = data[:, 0]
     Vs = data[:, 1]
@@ -556,30 +559,44 @@ def check_Vs_profile_format(data: Any) -> None:
         raise ValueError('The Vs column should be all positive.')
 
     if data.shape[1] == NUM_COLUMNS_OF_FULL_VS_PROFILE:
-        xi = data[:, 2]
-        rho = data[:, 3]
-        mat = data[:, 4]
-        if np.any(xi <= 0) or np.any(rho <= 0):
-            raise ValueError(
-                'The damping and density columns should be positive.'
-            )
+        _check_damping_density_and_material_number(data)
 
-        if not all(is_int(_) for _ in mat):
-            raise ValueError(
-                'The "material number" column should be all integers.'
-            )
 
-        if np.any(mat[:-1] <= 0):
-            raise ValueError(
-                'The "material number" column should be all '
-                'positive, except for the last layer.',
-            )
+def _check_damping_density_and_material_number(data: np.ndarray) -> None:
+    """
+    Check the last three columns of a five-column Vs profile.
 
-        if np.any(mat[-1] < 0):
-            raise ValueError(
-                'The material number of the last layer should be'
-                ' non-negative.',
-            )
+    Parameters
+    ----------
+    data : np.ndarray
+        The Vs profile, with five columns.
+
+    Raises
+    ------
+    ValueError
+        When the damping, density, or material numbers are not valid
+    """
+    xi = data[:, 2]
+    rho = data[:, 3]
+    mat = data[:, 4]
+    if np.any(xi <= 0) or np.any(rho <= 0):
+        raise ValueError('The damping and density columns should be positive.')
+
+    if not all(is_int(_) for _ in mat):
+        raise ValueError(
+            'The "material number" column should be all integers.'
+        )
+
+    if np.any(mat[:-1] <= 0):
+        raise ValueError(
+            'The "material number" column should be all '
+            'positive, except for the last layer.',
+        )
+
+    if np.any(mat[-1] < 0):
+        raise ValueError(
+            'The material number of the last layer should be non-negative.',
+        )
 
 
 def extract_soil_layers(vs_profile: np.ndarray) -> np.ndarray:
