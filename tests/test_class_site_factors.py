@@ -188,3 +188,19 @@ def test_interp_plots() -> None:
     sf.get_amplification(Fourier=True, show_interp_plots=True)
     sf.get_amplification(method='eq_hh', Fourier=True, show_interp_plots=True)
     sf.get_phase_shift(show_interp_plots=True)
+
+
+@pytest.mark.parametrize('lenient', [False, True])
+@pytest.mark.parametrize(
+    ('Vs30', 'z1', 'PGA', 'match'),
+    [
+        pytest.param(np.nan, 100, 0.3, 'Vs30 must not be NaN', id='Vs30'),
+        pytest.param(300, np.nan, 0.3, 'z1_in_m must not be NaN', id='z1'),
+        pytest.param(300, 100, np.nan, 'PGA_in_g must not be NaN', id='PGA'),
+    ],
+)
+def test_site_factors__nan_input(
+        Vs30: float, z1: float, PGA: float, match: str, *, lenient: bool
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        SF(Vs30, z1, PGA, lenient=lenient)

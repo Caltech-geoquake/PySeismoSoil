@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.resources
 import itertools
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Literal
 
@@ -113,7 +114,8 @@ class Site_Factors:
     Raises
     ------
     ValueError
-        When the combination of Vs30 and z1 values is invalid
+        When the combination of Vs30 and z1 values is invalid, or when Vs30,
+        z1, or PGA is NaN
     """
 
     Vs30_array: ClassVar[list[int]] = VS30_ARRAY_M_S
@@ -751,7 +753,8 @@ class Site_Factors:
         "Valid" means within the pre-computed range.
 
         The return value (``status``) indicates the kind(s) of errors
-        associated with the given input parameters.
+        associated with the given input parameters. NaN values raise a
+        ``ValueError`` instead, because they cannot be compared with the range.
         """
         if not isinstance(Vs30_in_mps, (float, int, np.number)):
             raise TypeError('Vs30 must be int, float, or numpy.number.')
@@ -761,6 +764,14 @@ class Site_Factors:
 
         if not isinstance(PGA_in_g, (float, int, np.number)):
             raise TypeError('PGA_in_g must be int, float, or numpy.number.')
+
+        for name, value in (
+            ('Vs30', Vs30_in_mps),
+            ('z1_in_m', z1_in_m),
+            ('PGA_in_g', PGA_in_g),
+        ):
+            if math.isnan(value):
+                raise ValueError(f'{name} must not be NaN.')
 
         status = []
 
