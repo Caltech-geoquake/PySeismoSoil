@@ -785,8 +785,14 @@ def d_10(
         show_fig: bool = False,
 ) -> float:
     """
-    Cross-correlation measure of goodness-of-fit, as described in: Anderson
-    (2004).
+    Calculate the cross-correlation score of goodness-of-fit.
+
+    It is based on the cross-correlation measure of Anderson (2004), which is
+    ``10 * max(r, 0)``, where ``r`` is the normalized cross-correlation of the
+    two time histories without any time shift. In that scheme, 10 is a perfect
+    match. In the other scores of this module (d1 to d9), 0 is a perfect match,
+    so this function returns ``10 * (1 - max(r, 0))`` instead, i.e., 10 minus
+    the score of Anderson (2004).
 
     Parameters
     ----------
@@ -810,7 +816,10 @@ def d_10(
     Returns
     -------
     d10 : float
-        Cross correlation score.
+        Cross-correlation score, from 0 to 10. 0 means that the two time
+        histories have the same shape (their amplitudes can be different). 10
+        means that they are not correlated, or that they are negatively
+        correlated (e.g., they have opposite signs).
 
     Raises
     ------
@@ -827,15 +836,14 @@ def d_10(
        Vancouver, BC, Canada: International Association for Earthquake
        Engineering.
     """
+    filter_order = 4
+
     if baseline:
         measurement = sp.baseline(measurement)
         simulation = sp.baseline(simulation)
 
     t1 = measurement[:, 0]
-    a1 = measurement[:, 1]
-
     t2 = simulation[:, 0]
-    a2 = simulation[:, 1]
 
     dt1 = t1[1] - t1[0]
     fs1 = 1.0 / dt1
@@ -861,13 +869,25 @@ def d_10(
             'Length of measurement and simulation must be the same.'
         )
 
+    measurement = sp.bandpass(
+        measurement, [fmin, fmax], filter_order=filter_order
+    )
+    simulation = sp.bandpass(
+        simulation, [fmin, fmax], filter_order=filter_order
+    )
+
+    a1 = measurement[:, 1]
+    a2 = simulation[:, 1]
+
     numerator = np.sum(a1 * a2) * dt1
 
     a1_sqr_int = np.sum(a1 * a1) * dt1
     a2_sqr_int = np.sum(a2 * a2) * dt2
     denominator = np.sqrt(a1_sqr_int) * np.sqrt(a2_sqr_int)
 
-    d10 = 1 / (10 * np.abs(numerator / denominator))
+    # `r` can exceed 1 by a rounding error
+    r = np.clip(numerator / denominator, 0.0, 1.0)
+    d10 = float(10.0 * (1.0 - r))
 
     # Plotting
     if show_fig:
