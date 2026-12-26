@@ -89,6 +89,32 @@
     `MKZ_Param`), and when any item assigned to a slice (`param[i:j] = [...]`)
     is not. Before, any item was accepted, which made the object fail later
     (for example, in `serialize_to_2D_array()`) (#83)
+  - `serialize_params_to_array()` of `helper_hh_model` and `helper_mkz_model`,
+    and `helper_hh_model.deserialize_array_to_params()`, now raise a
+    `ValueError` with a message when the number of parameters is wrong, instead
+    of a bare `AssertionError` (which `python -O` skips) (#89)
+  - `HH_Param_Multi_Layer` and `helper_hh_model.deserialize_array_to_params()`
+    now raise a `ValueError` when a parameter is NaN (for example, from an
+    empty cell or a trailing delimiter in the file) or infinite. Before, they
+    loaded it, and the curves of that layer were NaN. The errors of
+    `HH_Param_Multi_Layer()` name the layer, as those of
+    `MKZ_Param_Multi_Layer()` do (#125)
+  - The tests of the damping fits with DEAP (`use_scipy=False`) now show as
+    skipped when DEAP is not installed, instead of passing without fitting
+    anything. `tox` (and so CI) and `requirements.dev` now install DEAP, so
+    these tests run (#76)
+  - Three test assertions that passed whatever the code under test returned (or
+    that tested a different line) can now fail: the correlation of the
+    integrated displacement, the type check of `Multiple_Curves.append()`, and
+    the shape of K0 (#100)
+  - `helper_gof_scores.calc_AriasIntensity()` and `Ground_Motion` now compute
+    the Arias intensity with one shared function,
+    `helper_signal_processing.cumulative_Arias_intensity()`, which uses
+    `np.cumsum()` instead of a Python loop. The results are identical (#46)
+  - Tests that were too weak to catch errors are now stricter: the MKZ fitting
+    test checks R^2 (it checked r), the damping curves of two actual sets of
+    parameters (HH and H4) are compared with regression benchmarks, and the
+    lower limit of 0 on the damping values is tested (#112)
 - Fixed
   - `Damping_Calibration.get_H4_x_param()` returning HH parameters
     (`HH_Param_Multi_Layer`) instead of H4 (MKZ) parameters
@@ -314,6 +340,37 @@
     `run(save_txt=True)` saves had the same error, so its density column
     changes too. The simulations themselves used the correct densities, so the
     other results do not change (#36)
+  - `hh_param_from_profile()`, `hh_param_from_curves()`, `HH_Calibration.fit()`
+    and `Damping_Calibration.get_damping_curves()` now work for a Vs profile
+    with a single soil layer and no half space, instead of failing with an
+    `IndexError`. A profile that is only a half space raises a `ValueError`
+    that says so (#119)
+  - The docstrings of `Site_Factors` and `Site_Effect_Adjustment` describing
+    `lenient` the wrong way around: out-of-range values raise a `ValueError`
+    with `lenient=False`, and are replaced with the closest boundary values
+    with `lenient=True` (#91)
+  - `Site_Factors()` and `Site_Effect_Adjustment()` accepting NaN for Vs30, z1,
+    or PGA, so that `get_amplification()` failed later with an unrelated error.
+    They now raise a `ValueError` that names the NaN input, also with
+    `lenient=True` (#93)
+  - `calc_GGmax_from_stress_strain()` and `calc_damping_from_stress_strain()`
+    returning a wrong curve when the strain or the stress array has only one
+    value and the other one has more. They now raise a `ValueError` when the
+    two arrays have different lengths (#108)
+  - Slices of `Multiple_Damping_Curves` and `Multiple_GGmax_Curves` (e.g.,
+    `curves[:2]`) forgetting the `sep` of the original object, and saving text
+    files with tabs instead. A slice does not keep the original file name, so
+    that it does not overwrite the output file of the full object. The error
+    for a missing output file name now says to provide `txt_filename` or
+    `fig_filename` (#111)
+  - The error message of `Vs_Profile()` for a material number that is not
+    positive saying "except for the last error" instead of "except for the last
+    layer" (#121)
+  - `Vs_Profile()` raising an `IndexError` instead of a `ValueError` for an
+    array with no rows, and `Vs_Profile()` and the functions that take
+    two-column data reporting infinite values as NaN. The docstring of
+    `Vs_Profile` now says that `damping_unit` and `density_unit` only apply to
+    5-column data (#107)
 
 ## [0.7.1] - 2026-10-11
 
