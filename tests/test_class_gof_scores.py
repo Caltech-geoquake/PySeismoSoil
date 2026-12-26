@@ -62,10 +62,7 @@ def test_calc_scores__identical_signals(meas: np.ndarray) -> None:
     scores = gof_scores.calc_scores(**ALL_SCORES, verbose=False)
 
     assert len(scores) == 10
-    assert np.allclose(scores[:9], 0.0)  # no difference at all
-    assert scores[9] == pytest.approx(
-        0.1, abs=1e-7
-    )  # perfect cross correlation
+    assert np.allclose(scores, 0.0)  # no difference at all
     assert np.allclose(gof_scores.get_scores(), scores)
 
 
@@ -83,7 +80,7 @@ def test_calc_scores__scaled_simulation(meas: np.ndarray) -> None:
     assert np.allclose(scores[0:2], 0.0, atol=1e-6)  # d1, d2
     assert np.allclose(scores[2:4], score_for_ratio_0p64, atol=1e-3)  # d3, d4
     assert np.allclose(scores[4:9], score_for_ratio_0p8, atol=1e-2)  # d5 to d9
-    assert scores[9] == pytest.approx(0.1, abs=1e-7)  # d10
+    assert scores[9] == pytest.approx(0.0, abs=1e-7)  # d10
 
 
 def test_batch_gof_scores__parallel_closes_pool(

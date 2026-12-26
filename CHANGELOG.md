@@ -111,6 +111,13 @@
     the Arias intensity with one shared function,
     `helper_signal_processing.cumulative_Arias_intensity()`, which uses
     `np.cumsum()` instead of a Python loop. The results are identical (#46)
+  - The cross-correlation score d10 (`helper_gof_scores.d_10()`, and
+    `GOF_Scores.calc_scores(score_cross_correlation=True)`) is now
+    `10 * (1 - max(r, 0))`, where `r` is the normalized cross-correlation: 0 is
+    a perfect match, like in the other scores, and 10 is no (or a negative)
+    correlation. It was `1 / (10 * |r|)`, which was higher for a worse match,
+    and which did not see a difference in sign. It now also uses `fmin` and
+    `fmax`, which it ignored before (#43)
   - Tests that were too weak to catch errors are now stricter: the MKZ fitting
     test checks R^2 (it checked r), the damping curves of two actual sets of
     parameters (HH and H4) are compared with regression benchmarks, and the

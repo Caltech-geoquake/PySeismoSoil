@@ -44,4 +44,65 @@ def test_d_89__default_fmin_and_fmax() -> None:
 def test_d_10__default_fmin_and_fmax() -> None:
     meas = np.genfromtxt(f_dir / 'sample_accel.txt')
     d10 = gof.d_10(meas, meas.copy())  # fmin and fmax are None
-    assert d10 == pytest.approx(0.1, abs=1e-7)
+    assert d10 == pytest.approx(0.0, abs=1e-7)
+
+
+@pytest.mark.parametrize(
+    ('phase_in_degree', 'expected_d10'),
+    [
+        # The correlation of two sine waves is the cosine of the phase shift
+        pytest.param(0, 0.0, id='same_signal'),
+        pytest.param(60, 5.0, id='correlation_is_0.5'),
+        pytest.param(90, 10.0, id='not_correlated'),
+        pytest.param(120, 10.0, id='negatively_correlated'),
+        pytest.param(180, 10.0, id='opposite_sign'),
+    ],
+)
+def test_d_10__phase_shift(
+        phase_in_degree: float, expected_d10: float
+) -> None:
+    t = np.arange(4000) * 0.01
+    taper = np.hanning(len(t))  # avoids filter transients at both ends
+    phase = np.deg2rad(phase_in_degree)
+    meas = np.column_stack((t, taper * np.sin(2 * np.pi * t)))
+    simu = np.column_stack((t, 3 * taper * np.sin(2 * np.pi * t + phase)))
+    d10 = gof.d_10(meas, simu, baseline=False)
+    assert d10 == pytest.approx(expected_d10, abs=1e-3)
+
+
+def test_d_10__worse_match_gives_higher_score() -> None:
+    meas = np.genfromtxt(f_dir / 'sample_accel.txt')
+    noise = np.random.default_rng(0).normal(
+        scale=np.std(meas[:, 1]), size=len(meas)
+    )
+    scores = []
+    for noise_level in [0, 0.5, 1, 2, 4]:
+        simu = meas.copy()
+        simu[:, 1] += noise_level * noise
+        scores.append(gof.d_10(meas, simu))
+
+    assert np.all(np.diff(scores) > 0.5)
+    assert max(scores) <= 10
+
+
+@pytest.mark.parametrize(
+    ('fmin', 'fmax', 'expected_d10'),
+    [
+        pytest.param(0.1, 5, 0.0, id='without_the_difference'),
+        pytest.param(15, 25, 10.0, id='only_the_difference'),
+        pytest.param(0.1, 40, 5.0, id='both'),
+    ],
+)
+def test_d_10__uses_fmin_and_fmax(
+        fmin: float, fmax: float, expected_d10: float
+) -> None:
+    # The two signals are identical at 1 Hz, and not correlated at 20 Hz
+    t = np.arange(4000) * 0.01
+    taper = np.hanning(len(t))  # avoids filter transients at both ends
+    signal_1Hz = taper * np.sin(2 * np.pi * t)
+    meas_20Hz = taper * np.sin(2 * np.pi * 20 * t)
+    simu_20Hz = taper * np.cos(2 * np.pi * 20 * t)
+    meas = np.column_stack((t, signal_1Hz + meas_20Hz))
+    simu = np.column_stack((t, signal_1Hz + simu_20Hz))
+    d10 = gof.d_10(meas, simu, fmin, fmax, baseline=False)
+    assert d10 == pytest.approx(expected_d10, abs=1e-3)
