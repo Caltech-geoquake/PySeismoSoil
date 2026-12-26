@@ -424,7 +424,8 @@ def deserialize_array_to_params(array: np.ndarray) -> dict[str, float]:
     Raises
     ------
     ValueError
-        When ``array`` does not have 9 values
+        When ``array`` does not have 9 values, or when a value is NaN or
+        infinite
     """
     hlp.assert_1D_numpy_array(array)
     if len(array) != NUM_HH_PARAMS:
@@ -432,6 +433,14 @@ def deserialize_array_to_params(array: np.ndarray) -> dict[str, float]:
             f'HH parameters must have {NUM_HH_PARAMS} values (gamma_t, a, '
             'gamma_ref, beta, s, Gmax, mu, Tmax, d), but there are '
             f'{len(array)}.'
+        )
+        raise ValueError(msg)
+
+    if not np.all(np.isfinite(array)):
+        msg = (
+            'HH parameters must be finite numbers, but they are '
+            f'{array.tolist()}. Is there an empty cell or a trailing '
+            'delimiter in the file?'
         )
         raise ValueError(msg)
 
