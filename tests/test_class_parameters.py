@@ -491,6 +491,82 @@ def test_mkz_param_multi_layer__test_contents_of_list_elements() -> None:
     })
 
 
+def _HH_G_data(changes: dict[tuple[int, int], float]) -> np.ndarray:
+    # Valid HH parameters (9 rows, 5 layers), except for the given changes
+    data = np.genfromtxt(f_dir / 'HH_G_FKSH14.txt')
+    for (row, layer), value in changes.items():
+        data[row, layer] = value
+
+    return data
+
+
+@pytest.mark.parametrize(
+    ('data', 'expected_message'),
+    [
+        pytest.param(
+            _HH_G_data({(4, 1): np.nan}),  # "s" of layer #1
+            'Layer #1 (0-based): HH parameters must be finite numbers',
+            id='NaN',
+        ),
+        pytest.param(
+            _HH_G_data({(7, 3): np.inf}),  # "Tmax" of layer #3
+            'Layer #3 (0-based): HH parameters must be finite numbers',
+            id='infinite',
+        ),
+        pytest.param(
+            _HH_G_data({})[:-1],
+            'Layer #0 (0-based): HH parameters must have 9 values (gamma_t, '
+            'a, gamma_ref, beta, s, Gmax, mu, Tmax, d), but there are 8.',
+            id='too_few_rows',
+        ),
+    ],
+)
+@pytest.mark.parametrize('from_file', [True, False], ids=['file', '2D_array'])
+def test_hh_param_multi_layer__invalid_parameters_raise_error(
+        tmp_path: Path,
+        data: np.ndarray,
+        expected_message: str,
+        *,
+        from_file: bool,
+) -> None:
+    filename_or_data: str | np.ndarray = data
+    if from_file:
+        filename_or_data = str(tmp_path / 'HH_G_test.txt')
+        np.savetxt(filename_or_data, data, delimiter='\t')
+
+    with pytest.raises(ValueError, match=re.escape(expected_message)):
+        HH_Param_Multi_Layer(filename_or_data)
+
+
+def test_hh_param_multi_layer__trailing_delimiter_raises_error(
+        tmp_path: Path,
+) -> None:
+    # A trailing tab on each line gives an extra column of NaN
+    lines = (f_dir / 'HH_G_FKSH14.txt').read_text().splitlines()
+    file_name = tmp_path / 'HH_G_test.txt'
+    file_name.write_text(''.join(f'{line}\t\n' for line in lines))
+    expected_message = (
+        'Layer #5 (0-based): HH parameters must be finite numbers, but they '
+        'are [nan, nan, nan, nan, nan, nan, nan, nan, nan]. Is there an empty '
+        'cell or a trailing delimiter in the file?'
+    )
+    with pytest.raises(ValueError, match=re.escape(expected_message)):
+        HH_Param_Multi_Layer(str(file_name))
+
+
+def test_hh_param_multi_layer__empty_cell_raises_error(tmp_path: Path) -> None:
+    lines = (f_dir / 'HH_G_FKSH14.txt').read_text().splitlines()
+    rows = [line.split('\t') for line in lines]
+    rows[4][1] = ''  # "s" of layer #1
+    file_name = tmp_path / 'HH_G_test.txt'
+    file_name.write_text(''.join('\t'.join(row) + '\n' for row in rows))
+    expected_message = (
+        'Layer #1 (0-based): HH parameters must be finite numbers'
+    )
+    with pytest.raises(ValueError, match=re.escape(expected_message)):
+        HH_Param_Multi_Layer(str(file_name))
+
+
 def test_mkz_param_multi_layer__save_txt_and_load_back(tmp_path: Path) -> None:
     params = MKZ_Param_Multi_Layer([
         {'gamma_ref': 0.0005, 's': 0.9, 'beta': 1.2, 'Gmax': 1.0},

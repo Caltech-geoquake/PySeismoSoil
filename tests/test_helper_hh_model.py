@@ -192,6 +192,22 @@ def test_deserialize_array_to_params__success() -> None:
             ),
             id='incorrect_number_of_parameters',
         ),
+        pytest.param(
+            np.array([1, 2, 3, 4, np.nan, 6, 7, 8, 9]),
+            ValueError,
+            re.escape(
+                'HH parameters must be finite numbers, but they are [1.0, '
+                '2.0, 3.0, 4.0, nan, 6.0, 7.0, 8.0, 9.0]. Is there an empty '
+                'cell or a trailing delimiter in the file?'
+            ),
+            id='NaN',
+        ),
+        pytest.param(
+            np.array([1, 2, 3, 4, 5, 6, 7, np.inf, 9]),
+            ValueError,
+            'HH parameters must be finite numbers',
+            id='infinite',
+        ),
     ],
 )
 def test_deserialize_array_to_params__failure(

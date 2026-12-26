@@ -647,6 +647,10 @@ class HH_Param_Multi_Layer(Param_Multi_Layer):
     ------
     TypeError
         When the type of ``filename_or_data`` is not valid
+    ValueError
+        When a column of the file or the 2D array is not valid HH parameters:
+        it does not have 9 values, or it has NaN (for example, from an empty
+        cell or a trailing delimiter in the file) or infinite values.
     """
 
     param_list: list[HH_Param]
@@ -661,24 +665,25 @@ class HH_Param_Multi_Layer(Param_Multi_Layer):
         if isinstance(filename_or_data, str):  # file name
             self._filename = filename_or_data
             # ``ndmin=2`` keeps a one-layer file (one column) 2D
-            params = np.genfromtxt(filename_or_data, delimiter=sep, ndmin=2)
-            list_of_param_array = hlp.extract_from_param_format(params)
-            list_of_param = [
-                hh.deserialize_array_to_params(_) for _ in list_of_param_array
-            ]
-        elif isinstance(filename_or_data, np.ndarray):
-            hlp.assert_2D_numpy_array(
-                filename_or_data, name='`filename_or_data`'
-            )
-            list_of_param_array = hlp.extract_from_param_format(
-                filename_or_data
-            )
-            list_of_param = [
-                hh.deserialize_array_to_params(_) for _ in list_of_param_array
-            ]
-        elif isinstance(filename_or_data, list):
+            data = np.genfromtxt(filename_or_data, delimiter=sep, ndmin=2)
+        else:
+            data = filename_or_data
+
+        if isinstance(data, np.ndarray):
+            hlp.assert_2D_numpy_array(data, name='`filename_or_data`')
+            list_of_param = []
+            list_of_param_array = hlp.extract_from_param_format(data)
+            for j, param_array in enumerate(list_of_param_array):
+                try:
+                    param = hh.deserialize_array_to_params(param_array)
+                except ValueError as e:
+                    msg = f'Layer #{j} (0-based): {e}'
+                    raise ValueError(msg) from e
+
+                list_of_param.append(param)
+        elif isinstance(data, list):
             self._filename = None
-            list_of_param = filename_or_data
+            list_of_param = data
         else:
             raise TypeError('Unrecognized type for ``filename_or_data``.')
 
