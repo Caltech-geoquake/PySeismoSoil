@@ -1190,7 +1190,13 @@ def _optimization_kernel(
             )
         else:
             range_d = np.linspace(0.67, 1.39, 1000)  # increase grid density
-            new_gamma_t_LB = 0.005  # further relax
+
+            # The last attempt always uses 0.005% as the lower bound of
+            # gamma_t, the same as the original Matlab code (optHybFKZ.m).
+            # This relaxes the bound if it was 0.01% above. If it was already
+            # 0.001%, then 0.005% is stricter, and only the denser grid can
+            # help to find a proper d value.
+            new_gamma_t_LB = 0.005
             area = __calc_area(
                 range_d,
                 x,
@@ -1207,7 +1213,7 @@ def _optimization_kernel(
                 )
             else:
                 d = 1.03
-                gamma_t = 1e-3 / 100.0  # further ralax to 0.001%
+                gamma_t = 1e-3 / 100.0  # further relax to 0.001%
 
     a = 100.0  # always use a fast transition
     return a, gamma_t, d
