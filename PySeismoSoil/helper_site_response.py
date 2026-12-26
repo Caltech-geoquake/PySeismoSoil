@@ -2411,6 +2411,11 @@ def calc_GGmax_from_stress_strain(
     hlp.assert_1D_numpy_array(strain_in_unit_1)
     hlp.assert_1D_numpy_array(stress)
 
+    if len(stress) != len(strain_in_unit_1):
+        raise ValueError(
+            '`strain_in_unit_1` and `stress` should have the same length.'
+        )
+
     if strain_in_unit_1[0] == 0:
         raise ValueError(
             '`strain_in_unit_1` should start with a non-zero value.'
