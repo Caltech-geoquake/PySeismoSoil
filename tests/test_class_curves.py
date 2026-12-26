@@ -197,6 +197,21 @@ HH_X_PARAM_NAMES = {
 H4_X_PARAM_NAMES = {'gamma_ref', 's', 'beta', 'Gmax'}
 
 
+# The two algorithms of the damping fits. DEAP is an optional dependency: when
+# it is not installed, its cases are skipped, instead of passing without a fit.
+@pytest.fixture(
+    params=[
+        pytest.param(True, id='differential_evolution'),
+        pytest.param(False, id='DEAP'),
+    ],
+)
+def use_scipy(request: pytest.FixtureRequest) -> bool:
+    if not request.param:
+        pytest.importorskip('deap')
+
+    return request.param
+
+
 @pytest.mark.parametrize(
     ('get_param', 'param_names'),
     [
@@ -209,26 +224,15 @@ H4_X_PARAM_NAMES = {'gamma_ref', 's', 'beta', 'Gmax'}
     ],
 )
 def test_HH_x_or_H4_x_fit_single_layer(
-        get_param: Callable[..., HH_Param | MKZ_Param], param_names: set[str]
+        get_param: Callable[..., HH_Param | MKZ_Param],
+        param_names: set[str],
+        *,
+        use_scipy: bool,
 ) -> None:
     data = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
     curve = Damping_Curve(data[:, 2:4])
-
-    try:
-        param = get_param(
-            curve,
-            pop_size=1,
-            n_gen=1,
-            show_fig=True,
-            use_scipy=False,
-        )
-        assert len(param) == len(param_names)
-        assert param.keys() == param_names
-    except ImportError:  # DEAP library may not be installed
-        pass
-
     param = get_param(
-        curve, pop_size=1, n_gen=1, show_fig=True, use_scipy=True
+        curve, pop_size=1, n_gen=1, show_fig=True, use_scipy=use_scipy
     )
     assert len(param) == len(param_names)
     assert param.keys() == param_names
@@ -413,13 +417,6 @@ def test_multiple_curves__numpy_integer_index(
 
 
 @pytest.mark.parametrize(
-    'use_scipy',
-    [
-        pytest.param(True, id='differential_evolution'),
-        pytest.param(False, id='DEAP'),
-    ],
-)
-@pytest.mark.parametrize(
     ('get_all_params', 'param_names'),
     [
         pytest.param(
@@ -444,20 +441,9 @@ def test_HH_x_or_H4_x_fit_multi_layer(
 ) -> None:
     mdc = Multiple_Damping_Curves(str(f_dir / 'curve_FKSH14.txt'))
     mdc_ = mdc[:2]
-    try:
-        params = get_all_params(
-            mdc_,
-            pop_size=1,
-            n_gen=1,
-            save_txt=False,
-            use_scipy=use_scipy,
-        )
-    except ImportError:
-        if use_scipy:
-            raise
-
-        return  # DEAP library may not be installed
-
+    params = get_all_params(
+        mdc_, pop_size=1, n_gen=1, save_txt=False, use_scipy=use_scipy
+    )
     assert len(params) == 2
     assert isinstance(params[0].data, dict)
     assert params[0].keys() == param_names
