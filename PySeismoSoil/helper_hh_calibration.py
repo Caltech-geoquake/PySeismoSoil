@@ -85,7 +85,9 @@ def hh_param_from_profile(
     Parameters
     ----------
     vs_profile : np.ndarray
-        Shear-wave velocity profile, as a 2D numpy array. It should have the
+        Shear-wave velocity profile, as a 2D numpy array. The last row is the
+        half space, which gets no HH parameters. (A single row with a positive
+        thickness is one soil layer without a half space.) It should have the
         following columns:
 
             +---------------+----------+---------+---------+-----------------+
@@ -128,14 +130,16 @@ def hh_param_from_profile(
     Raises
     ------
     ValueError
-        When ``HH_G_file_dir`` is ``None``
+        When ``vs_profile`` is only a half space, or ``HH_G_file_dir`` is
+        ``None``
     """
     # friction angle (choose 30 degrees, because there is no better info)
     phi = 30.0
 
     hlp.check_Vs_profile_format(vs_profile)
-    h = vs_profile[:-1, 0]
-    Vs = vs_profile[:-1, 1]  # exclude the last layer (i.e., half space)
+    soil_layers = hlp.extract_soil_layers(vs_profile)
+    h = soil_layers[:, 0]
+    Vs = soil_layers[:, 1]
 
     n_layer = len(Vs)
     if Tmax is not None:
@@ -203,7 +207,9 @@ def hh_param_from_curves(
     Parameters
     ----------
     vs_profile : np.ndarray
-        Shear-wave velocity profile, as a 2D numpy array. It should have the
+        Shear-wave velocity profile, as a 2D numpy array. The last row is the
+        half space, which gets no HH parameters. (A single row with a positive
+        thickness is one soil layer without a half space.) It should have the
         following columns:
             +---------------+----------+---------+---------+-----------------+
             | Thickness (m) | Vs (m/s) | Damping | Density | Material Number |
@@ -256,18 +262,27 @@ def hh_param_from_curves(
     Raises
     ------
     ValueError
-        When ``HH_G_file_dir`` is ``None``
+        When ``vs_profile`` is only a half space, the material number of a soil
+        layer is 0, or ``HH_G_file_dir`` is ``None``
     """  # noqa: E501
     phi = 30.0
 
     hlp.check_Vs_profile_format(vs_profile)
-    h = vs_profile[:-1, 0]
-    Vs = vs_profile[:-1, 1]  # exclude the last layer (i.e., half space)
+    soil_layers = hlp.extract_soil_layers(vs_profile)
+    h = soil_layers[:, 0]
+    Vs = soil_layers[:, 1]
     n_layer = len(Vs)
 
     if vs_profile.shape[1] == hlp.NUM_COLUMNS_OF_FULL_VS_PROFILE:
-        mat = vs_profile[:-1, -1]
-        rho = vs_profile[:-1, 3]
+        mat = soil_layers[:, -1]
+        rho = soil_layers[:, 3]
+        # `check_Vs_profile_format()` allows 0 in the last row, which is a soil
+        # layer if it is the only row
+        if np.any(mat <= 0):
+            raise ValueError(
+                'The material number of a soil layer should be positive, '
+                'because it tells which curves belong to the layer.'
+            )
     else:  # only 2 columns
         mat = np.arange(1, n_layer + 1)
         rho = _calc_rho(h, Vs)
@@ -807,7 +822,15 @@ def _calc_vertical_stress(h: np.ndarray, rho: np.ndarray) -> np.ndarray:
     -------
     stress : np.ndarray
         Vertical overburden stress at the mid-point of each layer. Unit: Pa.
+
+    Raises
+    ------
+    ValueError
+        When ``h`` is empty
     """
+    if len(h) == 0:
+        raise ValueError('`h` should have at least one layer.')
+
     g = 9.81  # unit: m/s/s
     n = len(h)
     stress = np.zeros_like(h)

@@ -394,6 +394,12 @@ def test_thk2dep_and_dep2thk() -> None:
     assert np.allclose(sr.thk2dep(thk), dep_top)
 
 
+@pytest.mark.parametrize('midpoint', [False, True])
+def test_thk2dep__empty_array(*, midpoint: bool) -> None:
+    with pytest.raises(ValueError, match='`thk` should have at least one'):
+        sr.thk2dep(np.array([]), midpoint=midpoint)
+
+
 def test_amplify_motion() -> None:
     time = np.linspace(0, np.pi * 4, num=1000)
     accel = np.sin(time) + np.cos(2 * time + 1) + np.sin(4 * time + 2)

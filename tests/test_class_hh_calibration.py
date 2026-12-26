@@ -177,3 +177,40 @@ def test_fit__case_2_with_both_Vs_profile_and_GGmax_curves() -> None:
         rtol=1e-2,
         atol=0.0,
     )
+
+
+@pytest.mark.parametrize('use_curves', [False, True])
+def test_fit__one_layer_without_half_space(*, use_curves: bool) -> None:
+    layer = [10.0, 200.0, 0.02, 1800.0, 1.0]
+    half_space = [0.0, 1000.0, 0.01, 2200.0, 0.0]
+    curves = None
+    if use_curves:
+        curves = Multiple_GGmax_Curves(str(f_dir / 'curve_FKSH14.txt'))
+        del curves[1:]  # only keep the curve of the first layer
+
+    param, param_with_half_space = [
+        HH_Calibration(Vs_Profile(np.array(rows)), GGmax_curves=curves).fit(
+            verbose=False
+        )
+        for rows in ([layer], [layer, half_space])
+    ]
+    assert param.n_layer == 1
+    assert np.allclose(
+        param.serialize_to_2D_array(),
+        param_with_half_space.serialize_to_2D_array(),
+        rtol=1e-6,
+        atol=0.0,
+    )
+
+
+def test_fit__one_layer_without_half_space__with_Tmax() -> None:
+    vs_profile = Vs_Profile(np.array([[10.0, 200.0]]))
+    hh_c = HH_Calibration(vs_profile, Tmax_profile=np.array([5e4]))
+    param = hh_c.fit(verbose=False)
+    assert param.param_list[0]['Tmax'] == pytest.approx(5e4)
+
+
+def test_fit__only_a_half_space() -> None:
+    hh_c = HH_Calibration(Vs_Profile(np.array([[0.0, 760.0]])))
+    with pytest.raises(ValueError, match='is only a half space'):
+        hh_c.fit(verbose=False)

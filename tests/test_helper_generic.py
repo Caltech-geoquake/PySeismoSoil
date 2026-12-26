@@ -108,6 +108,40 @@ def test_check_numbers_valid() -> None:
     assert hlp.check_numbers_valid(np.array([1, 2, -1])) == -3
 
 
+@pytest.mark.parametrize(
+    ('vs_profile', 'n_soil_layers'),
+    [
+        pytest.param(
+            [[10.0, 200.0], [5.0, 300.0], [0.0, 760.0]],
+            2,
+            id='two_layers_and_half_space',
+        ),
+        pytest.param(
+            [[10.0, 200.0], [0.0, 760.0]], 1, id='one_layer_and_half_space'
+        ),
+        pytest.param(
+            [[10.0, 200.0], [5.0, 760.0]], 1, id='last_row_has_a_thickness'
+        ),
+        pytest.param([[10.0, 200.0]], 1, id='one_layer_without_half_space'),
+        pytest.param(
+            [[10.0, 200.0, 0.02, 1800.0, 1.0]],
+            1,
+            id='one_layer_without_half_space__five_columns',
+        ),
+    ],
+)
+def test_extract_soil_layers(
+        vs_profile: list[list[float]], n_soil_layers: int
+) -> None:
+    soil_layers = hlp.extract_soil_layers(np.array(vs_profile))
+    assert np.array_equal(soil_layers, vs_profile[:n_soil_layers])
+
+
+def test_extract_soil_layers__only_a_half_space() -> None:
+    with pytest.raises(ValueError, match='is only a half space'):
+        hlp.extract_soil_layers(np.array([[0.0, 760.0]]))
+
+
 def test_assert_1D_numpy_array() -> None:
     with pytest.raises(
         TypeError, match=re.escape('must be a 1D numpy array.')

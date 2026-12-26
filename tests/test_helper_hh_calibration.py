@@ -45,6 +45,11 @@ def test_calc_vertical_stress__zero_last_thickness() -> None:
     assert np.array_equal(h, [5.0, 0.0])
 
 
+def test_calc_vertical_stress__empty_array() -> None:
+    with pytest.raises(ValueError, match='`h` should have at least one layer'):
+        hhc._calc_vertical_stress(np.array([]), np.array([]))
+
+
 def test_calc_vertical_stress__density_unit_warning(
         capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -248,6 +253,73 @@ def test_hh_param_from_profile() -> None:
 
     # use low tolerance because the whole process is highly reproducible
     assert np.allclose(HH_G_param, HH_G_benchmark, rtol=1e-5, atol=0.0)
+
+
+# The density, the stress, and the strength of a layer don't depend on what is
+# below it, so the half space must not change the HH parameters
+@pytest.mark.parametrize('Vs', [150.0, 300.0, 600.0, 900.0])
+def test_hh_param_from_profile__one_layer_without_half_space(
+        Vs: float,
+) -> None:
+    layer = [10.0, Vs]
+    param = hhc.hh_param_from_profile(np.array([layer]), verbose=False)
+    param_with_half_space = hhc.hh_param_from_profile(
+        np.array([layer, [0.0, 1000.0]]), verbose=False
+    )
+    assert param.shape == (9, 1)
+    assert np.allclose(param, param_with_half_space, rtol=1e-10, atol=0.0)
+
+
+@pytest.mark.parametrize(
+    ('layer', 'half_space'),
+    [
+        pytest.param([10.0, 200.0], [0.0, 1000.0], id='two_columns'),
+        pytest.param(
+            [10.0, 200.0, 0.02, 1800.0, 2.0],
+            [0.0, 1000.0, 0.01, 2200.0, 0.0],
+            id='five_columns',
+        ),
+    ],
+)
+def test_hh_param_from_curves__one_layer_without_half_space(
+        layer: list[float], half_space: list[float]
+) -> None:
+    curves = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
+    param = hhc.hh_param_from_curves(np.array([layer]), curves, verbose=False)
+    param_with_half_space = hhc.hh_param_from_curves(
+        np.array([layer, half_space]), curves, verbose=False
+    )
+    assert param.shape == (9, 1)
+    assert np.allclose(param, param_with_half_space, rtol=1e-6, atol=0.0)
+
+
+def test_hh_param_from_curves__one_layer_hand_calculated_case() -> None:
+    curves = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
+    vs_profile = np.array([[10.0, 200.0, 0.02, 1800.0, 1.0]])
+    param = hhc.hh_param_from_curves(vs_profile, curves, verbose=False)
+
+    Gmax = 1800.0 * 200.0**2
+    sigma_v0 = 1800.0 * 9.81 * 5.0  # at the middle of the layer
+    OCR = 106.0 * 200.0**1.47 / sigma_v0
+    Tmax = 1.2 * 0.28 * OCR**0.8 * sigma_v0
+    assert np.allclose(param[[5, 7], 0], [Gmax, Tmax], rtol=1e-10, atol=0.0)
+
+
+def test_hh_param_from_curves__one_layer_with_material_number_0() -> None:
+    curves = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
+    vs_profile = np.array([[10.0, 200.0, 0.02, 1800.0, 0.0]])
+    with pytest.raises(ValueError, match='material number of a soil layer'):
+        hhc.hh_param_from_curves(vs_profile, curves, verbose=False)
+
+
+def test_hh_param__only_a_half_space() -> None:
+    curves = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
+    half_space = np.array([[0.0, 760.0]])
+    with pytest.raises(ValueError, match='is only a half space'):
+        hhc.hh_param_from_profile(half_space, verbose=False)
+
+    with pytest.raises(ValueError, match='is only a half space'):
+        hhc.hh_param_from_curves(half_space, curves, verbose=False)
 
 
 def test_hh_param_from_curves__case_1() -> None:
