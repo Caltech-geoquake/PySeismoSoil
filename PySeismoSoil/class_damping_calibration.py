@@ -59,14 +59,15 @@ class Damping_Calibration:
             Damping curves for all the soil layers (i.e., not including the
             rock halfspace at the bottom).
         """
-        h = self.vs_profile.vs_profile[:-1, 0]
-        Vs = self.vs_profile.vs_profile[:-1, 1]
+        soil_layers = hlp.extract_soil_layers(self.vs_profile.vs_profile)
+        h = soil_layers[:, 0]
+        Vs = soil_layers[:, 1]
         n_layer = len(Vs)
 
         # there can only be 5 or 2 columns
-        n_columns = self.vs_profile.vs_profile.shape[1]
+        n_columns = soil_layers.shape[1]
         if n_columns == hlp.NUM_COLUMNS_OF_FULL_VS_PROFILE:
-            rho = self.vs_profile.vs_profile[:-1, 3]
+            rho = soil_layers[:, 3]
         else:  # only 2 columns
             rho = hhc._calc_rho(h, Vs)  # noqa: SLF001
 
@@ -89,7 +90,7 @@ class Damping_Calibration:
             xi_j = xi[:, j]
             if not use_Darendeli_Dmin:
                 xi_j -= xi_j[0]
-                xi_j += self.vs_profile.vs_profile[j, 2]
+                xi_j += soil_layers[j, 2]
 
             dc = Damping_Curve(
                 np.column_stack((strain_in_pct, xi_j)),

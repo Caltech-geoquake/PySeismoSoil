@@ -91,6 +91,47 @@ def test_get_damping_curves__check_use_Darendeli_Dmin_correct() -> None:
         assert np.allclose(xi_ - xi_[0], xi - xi[0])
 
 
+@pytest.mark.parametrize('use_Darendeli_Dmin', [False, True])
+@pytest.mark.parametrize(
+    ('layer', 'half_space'),
+    [
+        pytest.param([10.0, 200.0], [0.0, 1000.0], id='two_columns'),
+        pytest.param(
+            [10.0, 200.0, 0.02, 1800.0, 1.0],
+            [0.0, 1000.0, 0.01, 2200.0, 0.0],
+            id='five_columns',
+        ),
+    ],
+)
+def test_get_damping_curves__one_layer_without_half_space(
+        layer: list[float],
+        half_space: list[float],
+        *,
+        use_Darendeli_Dmin: bool,
+) -> None:
+    # The stress in a layer doesn't depend on what is below it, so the half
+    # space must not change the damping curve
+    mdc, mdc_with_half_space = [
+        Damping_Calibration(Vs_Profile(np.array(rows))).get_damping_curves(
+            use_Darendeli_Dmin=use_Darendeli_Dmin
+        )
+        for rows in ([layer], [layer, half_space])
+    ]
+    assert mdc.n_layer == 1
+    assert np.allclose(
+        mdc.get_curve_matrix(),
+        mdc_with_half_space.get_curve_matrix(),
+        rtol=1e-10,
+        atol=0.0,
+    )
+
+
+def test_get_damping_curves__only_a_half_space() -> None:
+    d_cal = Damping_Calibration(Vs_Profile(np.array([[0.0, 760.0]])))
+    with pytest.raises(ValueError, match='is only a half space'):
+        d_cal.get_damping_curves()
+
+
 @pytest.mark.parametrize(
     ('get_param', 'expected_class', 'expected_keys'),
     [
