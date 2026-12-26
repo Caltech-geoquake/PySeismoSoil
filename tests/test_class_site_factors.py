@@ -1,4 +1,5 @@
 import itertools
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -18,7 +19,10 @@ def test_range_check() -> None:
     assert SF._range_check(300, 900, 0.5) == []
     assert SF._range_check(400, 900, 0.5) == []
     assert SF._range_check(450, 750, 0.5) == []
-    assert SF._range_check(450, 751, 0.5) == ['Invalid Vs30-z1 combination']
+    assert SF._range_check(450, 900, 0.5) == []
+    assert SF._range_check(450, 600, 0.5) == []
+    assert SF._range_check(451, 600, 0.5) == []
+    assert SF._range_check(451, 601, 0.5) == ['Invalid Vs30-z1 combination']
     assert SF._range_check(451, 750, 0.5) == ['Invalid Vs30-z1 combination']
     assert SF._range_check(550, 600, 0.5) == []
     assert SF._range_check(551, 600, 0.5) == ['Invalid Vs30-z1 combination']
@@ -38,6 +42,29 @@ def test_range_check() -> None:
     assert SF._range_check(850, 36, 0.5) == []
     assert SF._range_check(851, 36, 0.5) == ['Invalid Vs30-z1 combination']
     assert SF._range_check(850, 37, 0.5) == ['Invalid Vs30-z1 combination']
+
+
+def test_range_check__consistent_with_data_files() -> None:
+    # The range check must accept exactly the reference points that have data
+    dir_amplif = Path(SF(300, 100, 0.5).dir_amplif)
+    for Vs30, z1 in itertools.product(SF.Vs30_array, SF.z1_array):
+        has_data = (dir_amplif / f'{Vs30}_{z1:03d}_freq.csv').exists()
+        assert (SF._range_check(Vs30, z1, 0.5) == []) == has_data
+
+
+@pytest.mark.parametrize(
+    ('Vs30', 'z1'), [(450, 900), (430, 800), (401, 751), (450, 751)]
+)
+def test_deep_basin_with_Vs30_between_400_and_450(
+        Vs30: float, z1: float
+) -> None:
+    sf = SF(Vs30, z1, 0.3)
+    for spectrum in (
+        sf.get_amplification(),
+        sf.get_amplification(Fourier=False),
+        sf.get_phase_shift(),
+    ):
+        assert np.all(np.isfinite(spectrum.spectrum))
 
 
 def test_search_sorted() -> None:
