@@ -83,16 +83,15 @@ def test_calc_OCR(kwargs: dict[str, float], OCR_bench: list[float]) -> None:
         ),
         pytest.param(
             np.array([30, 40, 50, 60, 70]),
-            [[0.5, 0.5577, 0.54279, 0.44506, 0.2736]],
+            [0.5, 0.5577, 0.54279, 0.44506, 0.2736],
             id='phi_is_a_vector',
         ),
     ],
 )
-def test_calc_K0(
-        phi: float | np.ndarray, K0_bench: list[float] | list[list[float]]
-) -> None:
+def test_calc_K0(phi: float | np.ndarray, K0_bench: list[float]) -> None:
     OCR = np.array([1, 2, 3, 4, 5])
     K0 = hhc._calc_K0(OCR, phi=phi)
+    assert K0.shape == (5,)  # `np.allclose()` also accepts, e.g., (1, 5)
     assert np.allclose(K0, K0_bench, atol=1e-3, rtol=0.0)
 
 
