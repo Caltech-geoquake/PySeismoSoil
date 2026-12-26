@@ -70,3 +70,21 @@ def test_run__lenient_case(
     motion_out1 = sea1.run()[0]
     motion_out2 = sea2.run()[0]
     assert np.allclose(motion_out1.accel, motion_out2.accel)
+
+
+@pytest.mark.parametrize('lenient', [False, True])
+@pytest.mark.parametrize(
+    ('Vs30', 'z1', 'match'),
+    [
+        pytest.param(np.nan, 100, 'Vs30 must not be NaN', id='Vs30'),
+        # Without z1, it is estimated from Vs30, so it is NaN too
+        pytest.param(np.nan, None, 'Vs30 must not be NaN', id='Vs30_no_z1'),
+        pytest.param(300, np.nan, 'z1_in_m must not be NaN', id='z1'),
+    ],
+)
+def test_init__nan_input(
+        Vs30: float, z1: float | None, match: str, *, lenient: bool
+) -> None:
+    gm_in = Ground_Motion(str(f_dir / 'sample_accel.txt'), unit='gal')
+    with pytest.raises(ValueError, match=match):
+        Site_Effect_Adjustment(gm_in, Vs30, z1, lenient=lenient)
