@@ -588,6 +588,31 @@ def test_calc_GGmax_from_stress_strain_curve(
 
 
 @pytest.mark.parametrize(
+    'func',
+    [
+        pytest.param(sr.calc_GGmax_from_stress_strain, id='GGmax'),
+        pytest.param(sr.calc_damping_from_stress_strain, id='damping'),
+    ],
+)
+@pytest.mark.parametrize(
+    ('n_strain', 'n_stress'),
+    [
+        pytest.param(3, 1, id='one_stress'),
+        pytest.param(1, 3, id='one_strain'),
+        pytest.param(3, 2, id='lengths_3_and_2'),
+    ],
+)
+def test_stress_strain_functions__different_lengths(
+        func: Callable[..., np.ndarray], n_strain: int, n_stress: int
+) -> None:
+    strain = np.array([0.1, 0.2, 0.3])[:n_strain]
+    stress = np.array([4.0, 6.0, 7.0])[:n_stress]
+    msg = '`strain_in_unit_1` and `stress` should have the same length'
+    with pytest.raises(ValueError, match=msg):
+        func(strain, stress, Gmax=40.0)
+
+
+@pytest.mark.parametrize(
     ('strain', 'stress', 'damping_benchmark'),
     [
         # Linear stress strain: damping should be 0
