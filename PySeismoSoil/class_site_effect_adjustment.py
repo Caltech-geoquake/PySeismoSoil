@@ -33,10 +33,11 @@ class Site_Effect_Adjustment:
         amplification factors. 'nl_hh' uses the results from nonlinear site
         response simulation, which is recommended.
     lenient : bool, default=False
-        Whether to ensure the given Vs30, z1, and PGA values are within the
-        valid range. If False and the given values fall outside the valid
-        range, the given values (e.g., Vs30 = 170 m/s) will be treated as the
-        closest boundary values (e.g., Vs30 = 175 m/s).
+        Whether to accept Vs30, z1, and PGA values outside the valid range. If
+        ``False``, such values raise a ``ValueError``. If ``True``, they are
+        treated as the closest boundary values (e.g., Vs30 = 170 m/s is treated
+        as 175 m/s). This option does not apply to invalid Vs30-z1
+        combinations, which always raise a ``ValueError``.
 
     Attributes
     ----------
