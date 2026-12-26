@@ -274,9 +274,20 @@ def serialize_params_to_array(
     param_array : np.ndarray
         A numpy array of shape (4,) containing the parameters of the MKZ model
         in the order specified above.
+
+    Raises
+    ------
+    ValueError
+        When ``param`` does not have 4 values
     """
-    assert len(param) == NUM_MKZ_PARAMS
     order = ['gamma_ref', 's', 'beta', 'Gmax']
+    if len(param) != NUM_MKZ_PARAMS:
+        msg = (
+            f'MKZ parameters must have {NUM_MKZ_PARAMS} values '
+            f'({", ".join(order)}), but there are {len(param)}.'
+        )
+        raise ValueError(msg)
+
     param_array = [param[key] for key in order]
 
     if to_files:

@@ -692,22 +692,25 @@ def _fit_single_layer__must_not_run(
         pytest.param(
             {
                 'save_txt': True,
-                'txt_filename': '1.txt',  # no effect anyways
+                'txt_filename': '1.txt',
                 'func_serialize': mkz.serialize_params_to_array,
             },
             hh.fit_HH_x_single_layer,
-            AssertionError,
-            None,
+            ValueError,
+            'MKZ parameters must have 4 values',
             id='incorrect_func_serialize',
         ),
     ],
 )
 def test_fit_all_damping_curves__exception(
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
         kwargs: dict[str, Any],
         func_fit_single_layer: Callable[..., dict[str, float]],
         exception: type[Exception],
-        match: str | None,
+        match: str,
 ) -> None:
+    monkeypatch.chdir(tmp_path)  # so that `txt_filename` is in `tmp_path`
     data = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
     curve = data[:, 2:4]
     with pytest.raises(exception, match=match):
@@ -719,6 +722,8 @@ def test_fit_all_damping_curves__exception(
             n_gen=1,
             **kwargs,
         )
+
+    assert list(tmp_path.iterdir()) == []  # nothing was saved
 
 
 @pytest.mark.parametrize(
