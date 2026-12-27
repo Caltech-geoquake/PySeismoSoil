@@ -72,7 +72,10 @@ class Site_Factors:
     """
     Class implementation of site response factors.
 
-    The factors were proposed by Shi, Asimaki, and Graves (2019).
+    The factors were proposed by Shi, Asimaki, and Graves (2019). They are
+    available at the reference points given by ``Vs30_array``, ``z1_array``,
+    and ``PGA_array``. Between these points, trilinear interpolation is used
+    (linear in Vs30, z1, and PGA, not in their logarithms).
 
     Parameters
     ----------
@@ -601,6 +604,11 @@ class Site_Factors:
         interp_result : np.ndarray
             The interpolation result having the same length as the number of
             "versions" in ``values``.
+
+        Raises
+        ------
+        ValueError
+            When ``ref_points`` are not the 8 corners of a cuboid
         """
         assert isinstance(ref_points, list)
         assert isinstance(values, list)
@@ -618,7 +626,11 @@ class Site_Factors:
             ),
             strict=True,
         )
-        assert len(set(zip(*positions, strict=True))) == NUM_REFERENCE_GRIDS
+        if (
+            any(len(axis) != 2 for axis in axes)  # noqa: PLR2004
+            or len(set(zip(*positions, strict=True))) != NUM_REFERENCE_GRIDS
+        ):
+            raise ValueError('`ref_points` must be the 8 corners of a cuboid.')
 
         values_ = np.array(values)
         values_on_grid = np.empty((2, 2, 2, values_.shape[1]))

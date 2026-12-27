@@ -115,7 +115,11 @@ def test_interpolate(
     assert np.allclose(answer, [expected_product, sum(point)])
 
 
-def test_get_amplification__trilinear_interpolation() -> None:
+@pytest.mark.parametrize(
+    'factor',
+    ['Fourier_nl_hh', 'Fourier_eq_hh', 'response_spectrum', 'phase'],
+)
+def test_factors__trilinear_interpolation(factor: str) -> None:
     # Compare with a weighted average of the 8 reference curves
     Vs30, z1, PGA = 265, 128, 0.25
     weights = [
@@ -124,16 +128,47 @@ def test_get_amplification__trilinear_interpolation() -> None:
         {0.2: 0.5, 0.3: 0.5},
     ]
     sf = SF(Vs30, z1, PGA)
-    amplif = sf.get_amplification().spectrum
-    expected = np.zeros_like(amplif)
-    for grid_point in itertools.product(*weights):
-        weight = np.prod([
-            w[v] for w, v in zip(weights, grid_point, strict=True)
-        ])
-        _, curve = SF._query('amplif', *grid_point, data_dir=sf.dir_amplif)
+    query = {'amplif_or_phase': 'amplif', 'data_dir': sf.dir_amplif}
+    if factor == 'Fourier_nl_hh':
+        result = sf.get_amplification()
+    elif factor == 'Fourier_eq_hh':
+        result = sf.get_amplification(method='eq_hh')
+        query['method'] = 'eq_hh'
+    elif factor == 'response_spectrum':
+        result = sf.get_amplification(Fourier=False)
+        query['Fourier'] = False
+    else:
+        result = sf.get_phase_shift()
+        query = {'amplif_or_phase': 'phase', 'data_dir': sf.dir_phase}
+        query['method'] = 'eq_hh'
+
+    actual = result.spectrum
+    if factor == 'response_spectrum':
+        actual = actual[::-1]  # the data files are in the order of the period
+
+    expected = np.zeros_like(actual)
+    for Vs30_, z1_, PGA_ in itertools.product(*weights):
+        weight = weights[0][Vs30_] * weights[1][z1_] * weights[2][PGA_]
+        _, curve = SF._query(Vs30=Vs30_, z1=z1_, PGA=PGA_, **query)
         expected += weight * curve[: len(expected)]
 
-    assert np.allclose(amplif, expected, rtol=1e-10, atol=0.0)
+    assert np.allclose(actual, expected, rtol=1e-10, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    ('index', 'point'),
+    [
+        pytest.param(7, (1, 10, 100), id='duplicate_corner'),
+        pytest.param(7, (3, 20, 200), id='not_a_corner'),
+    ],
+)
+def test_interpolate__not_a_cuboid(
+        index: int, point: tuple[float, float, float]
+) -> None:
+    vertices = list(itertools.product([1, 2], [10, 20], [100, 200]))
+    vertices[index] = point
+    with pytest.raises(ValueError, match='must be the 8 corners of a cuboid'):
+        SF._interpolate(vertices, [[1.0]] * 8, (1.5, 15, 150))
 
 
 def test_site_factors__assert_data_type() -> None:
