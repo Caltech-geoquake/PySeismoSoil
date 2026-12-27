@@ -124,6 +124,8 @@ class Site_Factors:
 
     Raises
     ------
+    TypeError
+        When Vs30, z1, or PGA is not a number
     ValueError
         When the combination of Vs30 and z1 values is invalid, or when Vs30,
         z1, or PGA is NaN
@@ -150,6 +152,23 @@ class Site_Factors:
         package_path = importlib.resources.files('PySeismoSoil')
         self.dir_amplif = str(package_path / 'data' / 'amplification')
         self.dir_phase = str(package_path / 'data' / 'phase')
+
+        for name, value in (
+            ('Vs30', Vs30_in_meter_per_sec),
+            ('z1_in_m', z1_in_m),
+            ('PGA_in_g', PGA_in_g),
+        ):
+            if not isinstance(value, (float, int, np.number)):
+                raise TypeError(f'{name} must be int, float, or numpy.number.')
+
+        # NumPy compares a single-precision number with a Python float in
+        # single precision, so `np.float32(0.01)` (which is slightly smaller
+        # than 0.01) would pass the range check. But the interpolation uses
+        # double precision, in which this value is out of range.
+        Vs30_in_meter_per_sec = float(Vs30_in_meter_per_sec)
+        z1_in_m = float(z1_in_m)
+        PGA_in_g = float(PGA_in_g)
+
         status = Site_Factors._range_check(
             Vs30_in_meter_per_sec,
             z1_in_m,
@@ -788,15 +807,6 @@ class Site_Factors:
         associated with the given input parameters. NaN values raise a
         ``ValueError`` instead, because they cannot be compared with the range.
         """
-        if not isinstance(Vs30_in_mps, (float, int, np.number)):
-            raise TypeError('Vs30 must be int, float, or numpy.number.')
-
-        if not isinstance(z1_in_m, (float, int, np.number)):
-            raise TypeError('z1_in_m must be int, float, or numpy.number.')
-
-        if not isinstance(PGA_in_g, (float, int, np.number)):
-            raise TypeError('PGA_in_g must be int, float, or numpy.number.')
-
         for name, value in (
             ('Vs30', Vs30_in_mps),
             ('z1_in_m', z1_in_m),

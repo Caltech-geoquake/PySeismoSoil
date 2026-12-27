@@ -1,5 +1,28 @@
 # Change Log
 
+## [Unreleased]
+
+- Changed
+  - `GOF_Scores.calc_scores()` now discards the scores of its earlier calls, so
+    `get_scores()`, `scores`, and `print()` only have the scores of the last
+    call. Before, scores that the last call did not calculate kept their old
+    values, which could be for another frequency band, and the printed average
+    included them. Code that calculates the groups of scores in separate calls,
+    and then uses `get_scores()` or `print()`, needs to calculate them in one
+    call instead (#169)
+- Fixed
+  - `Site_Effect_Adjustment()` without `z1_in_m` no longer raises a
+    `ValueError` about z1 for valid Vs30 values above about 945.9 m/s (up to
+    950 m/s). The z1 that it estimates from Vs30 is slightly below 8 m for
+    them, which is the smallest z1 that has site factors, so it now uses 8 m. A
+    `z1_in_m` below 8 m that the user gives still raises the error (#168)
+  - `Site_Factors()` now converts Vs30, z1, and PGA to `float` before it checks
+    their ranges. With `PGA_in_g=np.float32(0.01)`, which is slightly smaller
+    than 0.01, it now raises the same error as for other PGA values that are
+    too small, or uses 0.01 g with `lenient=True`. Before,
+    `get_amplification()` and `get_phase_shift()` failed with "One of the
+    requested xi is out of bounds in dimension 2" in both cases (#170)
+
 ## [0.8.0] - 2026-12-27
 
 - Changed
