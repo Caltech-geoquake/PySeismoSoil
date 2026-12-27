@@ -112,11 +112,14 @@ class Site_Factors:
         Valid PGA values (class attribute). The values are [0.01, 0.05, 0.1,
         0.2, 0.3, 0.4, 0.5, 0.75, 1.0, 1.25, 1.5].
     Vs30 : float
-        Same as the input parameter ``Vs30_in_meter_per_sec``.
+        Same as the input parameter ``Vs30_in_meter_per_sec``, as a ``float``
+        (or the closest boundary value, see ``lenient``).
     z1 : float
-        Same as the input parameter ``z1_in_m``.
+        Same as the input parameter ``z1_in_m``, as a ``float`` (or the closest
+        boundary value, see ``lenient``).
     PGA : float
-        Same as the input parameter ``PGA_in_g``.
+        Same as the input parameter ``PGA_in_g``, as a ``float`` (or the
+        closest boundary value, see ``lenient``).
     dir_amplif : str
         Directory path for amplification data files.
     dir_phase : str
@@ -124,6 +127,8 @@ class Site_Factors:
 
     Raises
     ------
+    TypeError
+        When Vs30, z1, or PGA is not a number
     ValueError
         When the combination of Vs30 and z1 values is invalid, or when Vs30,
         z1, or PGA is NaN
@@ -150,6 +155,23 @@ class Site_Factors:
         package_path = importlib.resources.files('PySeismoSoil')
         self.dir_amplif = str(package_path / 'data' / 'amplification')
         self.dir_phase = str(package_path / 'data' / 'phase')
+
+        for name, value in (
+            ('Vs30', Vs30_in_meter_per_sec),
+            ('z1_in_m', z1_in_m),
+            ('PGA_in_g', PGA_in_g),
+        ):
+            if not isinstance(value, (float, int, np.number)):
+                raise TypeError(f'{name} must be int, float, or numpy.number.')
+
+        # NumPy compares a single-precision number with a Python float in
+        # single precision, so `np.float32(0.01)` (which is slightly smaller
+        # than 0.01) would pass the range check. But the interpolation uses
+        # double precision, in which this value is out of range.
+        Vs30_in_meter_per_sec = float(Vs30_in_meter_per_sec)
+        z1_in_m = float(z1_in_m)
+        PGA_in_g = float(PGA_in_g)
+
         status = Site_Factors._range_check(
             Vs30_in_meter_per_sec,
             z1_in_m,
@@ -159,7 +181,8 @@ class Site_Factors:
             if not lenient:
                 raise ValueError(
                     'Vs30 should be between '
-                    f'[{MIN_VS30_M_S}, {MAX_VS30_M_S}] m/s'
+                    f'[{MIN_VS30_M_S}, {MAX_VS30_M_S}] m/s,'
+                    f' not {Vs30_in_meter_per_sec}'
                 )
 
             if Vs30_in_meter_per_sec < MIN_VS30_M_S:
@@ -170,7 +193,8 @@ class Site_Factors:
         if 'z1 out of range' in status:
             if not lenient:
                 raise ValueError(
-                    f'z1_in_m should be between [{MIN_Z1_M}, {MAX_Z1_M}] m'
+                    f'z1_in_m should be between [{MIN_Z1_M}, {MAX_Z1_M}] m,'
+                    f' not {z1_in_m}'
                 )
 
             z1_in_m = MIN_Z1_M if z1_in_m < MIN_Z1_M else MAX_Z1_M
@@ -178,7 +202,8 @@ class Site_Factors:
         if 'PGA out of range' in status:
             if not lenient:
                 raise ValueError(
-                    f'PGA should be between [{MIN_PGA_G}g, {MAX_PGA_G}g]'
+                    f'PGA should be between [{MIN_PGA_G}g, {MAX_PGA_G}g],'
+                    f' not {PGA_in_g}'
                 )
 
             PGA_in_g = MIN_PGA_G if PGA_in_g < MIN_PGA_G else MAX_PGA_G
@@ -190,9 +215,10 @@ class Site_Factors:
                 'option does not apply to this type of issue.)',
             )
 
-        self.Vs30 = Vs30_in_meter_per_sec
-        self.z1 = z1_in_m
-        self.PGA = PGA_in_g
+        # The boundary values above can be integers
+        self.Vs30 = float(Vs30_in_meter_per_sec)
+        self.z1 = float(z1_in_m)
+        self.PGA = float(PGA_in_g)
 
     def get_amplification(
             self,
@@ -788,15 +814,6 @@ class Site_Factors:
         associated with the given input parameters. NaN values raise a
         ``ValueError`` instead, because they cannot be compared with the range.
         """
-        if not isinstance(Vs30_in_mps, (float, int, np.number)):
-            raise TypeError('Vs30 must be int, float, or numpy.number.')
-
-        if not isinstance(z1_in_m, (float, int, np.number)):
-            raise TypeError('z1_in_m must be int, float, or numpy.number.')
-
-        if not isinstance(PGA_in_g, (float, int, np.number)):
-            raise TypeError('PGA_in_g must be int, float, or numpy.number.')
-
         for name, value in (
             ('Vs30', Vs30_in_mps),
             ('z1_in_m', z1_in_m),

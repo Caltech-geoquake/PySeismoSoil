@@ -139,6 +139,41 @@ def test_calc_scores__cross_correlation_uses_fmin_and_fmax() -> None:
         assert scores[9] == pytest.approx(expected_d10, abs=1e-3)
 
 
+def test_calc_scores__only_keeps_scores_of_last_call(meas: np.ndarray) -> None:
+    simu = np.column_stack((meas[:, 0], 0.8 * meas[:, 1]))
+    gof_scores = GOF_Scores(meas, simu)
+    gof_scores.calc_scores(0.5, 2, **ALL_SCORES)
+    first_scores = gof_scores.get_scores()
+    assert not np.any(np.isnan(first_scores))
+
+    new_scores = gof_scores.calc_scores(
+        5, 25, score_rms=False, score_spectra=False
+    )
+
+    # S5 to S10 used to keep their values from the first call
+    scores = gof_scores.get_scores()
+    assert np.allclose(scores[:4], new_scores)
+    assert np.all(np.isnan(scores[4:]))
+
+    text = str(gof_scores)
+    assert text.count('(S') == 4
+    assert f'Average Score: {np.mean(new_scores):.3f}\n' in text
+
+    # The array that `get_scores()` returned earlier has not changed
+    assert not np.any(np.isnan(first_scores))
+
+
+def test_calc_scores__failed_call_leaves_no_earlier_scores(
+        meas: np.ndarray,
+) -> None:
+    gof_scores = GOF_Scores(meas, meas.copy())
+    gof_scores.calc_scores()
+    with pytest.raises(ValueError, match='fmax must be larger than fmin'):
+        gof_scores.calc_scores(fmin=5, fmax=1)
+
+    assert np.all(np.isnan(gof_scores.get_scores()))
+
+
 def test_batch_gof_scores__parallel_closes_pool(
         meas: np.ndarray,
         created_pools: list[multiprocessing.pool.Pool],
