@@ -1,5 +1,15 @@
 # Change Log
 
+## [Unreleased]
+
+- Changed
+  - `SVM.get_discretized_profile()` now raises a `ValueError` that names the
+    argument when `Vs_increment` or `fixed_thk` is not positive (#82)
+- Fixed
+  - `SVM.get_discretized_profile()` failing for many valid values of
+    `Vs_increment` (such as 1 m/s, or values close to the max Vs), because the
+    half space was treated as a soil layer (#82)
+
 ## [0.8.0] - 2026-12-27
 
 - Changed

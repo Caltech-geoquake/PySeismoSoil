@@ -421,6 +421,12 @@ class SVM:
             )
             raise ValueError(msg)
 
+        if fixed_thk is not None and fixed_thk <= 0:
+            raise ValueError('`fixed_thk` needs to be positive.')
+
+        if Vs_increment is not None and Vs_increment <= 0:
+            raise ValueError('`Vs_increment` needs to be positive.')
+
         if fixed_thk is not None:
             discr_prof = self.base_profile.query_Vs_given_thk(
                 fixed_thk,
@@ -431,7 +437,7 @@ class SVM:
             max_Vs = np.max(self._base_profile[:, 1])
             if Vs_increment >= max_Vs:
                 raise ValueError(
-                    f'`Vs_increment` needs to < {max_Vs:.2g} m/s (the'
+                    f'`Vs_increment` needs to be < {max_Vs:.1f} m/s (the'
                     ' max Vs of the smooth profile)',
                 )
 
@@ -442,6 +448,9 @@ class SVM:
             current_depth = 0
             for j in range(n_layers):
                 thk = self._base_profile[j, 0]
+                if thk == 0:  # the half space, which is not a soil layer
+                    continue
+
                 current_depth += thk
                 base_Vs_j_th_layer = self._base_profile[j, 1]
                 if base_Vs_j_th_layer < discr_Vs_previous_layer + Vs_increment:
@@ -461,6 +470,11 @@ class SVM:
 
                     thk_tmp = 0
                     layer_bottom_depth_array.append(current_depth)
+
+            # The deepest soil is not in a layer yet if its Vs did not reach
+            # the next increment
+            if layer_bottom_depth_array[-1] < current_depth:
+                layer_bottom_depth_array.append(current_depth)
 
             thk_array = sr.dep2thk(
                 np.array(layer_bottom_depth_array),

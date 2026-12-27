@@ -55,12 +55,54 @@ def test_get_discretized_profile(kwargs: dict[str, float]) -> None:
 
 
 @pytest.mark.parametrize(
+    ('target_Vs30', 'z1', 'Vs_increment'),
+    [
+        (350, 200, 1),
+        (256, 100, 0.5),
+        (256, 100, 1),
+        (256, 100, 100),
+        (256, 100, 813),  # larger than "max Vs minus Vs0"
+    ],
+)
+def test_get_discretized_profile__Vs_increment(
+        target_Vs30: float, z1: float, Vs_increment: float
+) -> None:
+    svm = SVM(target_Vs30=target_Vs30, z1=z1, show_fig=False)
+    discr_profile = svm.get_discretized_profile(Vs_increment=Vs_increment)
+    thk = discr_profile.vs_profile[:, 0]
+    assert np.all(thk[:-1] > 0)
+    assert thk[-1] == 0
+    assert np.sum(thk) == pytest.approx(z1)
+    assert discr_profile.vs_profile[-1, 1] == svm.bedrock_Vs
+
+
+@pytest.mark.parametrize(
     ('kwargs', 'match'),
     [
         pytest.param(
             {'Vs_increment': 5000},
-            'max Vs of the smooth profile',
+            r'needs to be < 1000\.0 m/s \(the max Vs of the smooth profile\)',
             id='invalid_Vs_increment',
+        ),
+        pytest.param(
+            {'Vs_increment': 0},
+            '`Vs_increment` needs to be positive',
+            id='zero_Vs_increment',
+        ),
+        pytest.param(
+            {'Vs_increment': -10},
+            '`Vs_increment` needs to be positive',
+            id='negative_Vs_increment',
+        ),
+        pytest.param(
+            {'fixed_thk': 0},
+            '`fixed_thk` needs to be positive',
+            id='zero_fixed_thk',
+        ),
+        pytest.param(
+            {'fixed_thk': -5},
+            '`fixed_thk` needs to be positive',
+            id='negative_fixed_thk',
         ),
         pytest.param(
             {'Vs_increment': None, 'fixed_thk': None},
