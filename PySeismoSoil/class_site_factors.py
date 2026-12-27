@@ -79,7 +79,11 @@ class Site_Factors:
     Vs30_in_meter_per_sec : float
         Vs30 values in SI unit.
     z1_in_m : float
-        z1 (basin depth) in meters.
+        z1 (basin depth) in meters. The largest valid value depends on Vs30: it
+        is 900 m for Vs30 up to 450 m/s, 600 m up to 550 m/s, 450 m up to 600
+        m/s, 300 m up to 650 m/s, 150 m up to 750 m/s, 75 m up to 800 m/s, 36 m
+        up to 850 m/s, and 16 m up to 950 m/s (Table 4.2 of Shi, 2019, PhD
+        thesis, Caltech).
     PGA_in_g : float
         PGA in g.
     lenient : bool, default=False
