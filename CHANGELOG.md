@@ -1,6 +1,6 @@
 # Change Log
 
-## [Unreleased]
+## [0.8.0] - 2026-12-27
 
 - Changed
   - `save_txt()` of `HH_Param_Multi_Layer` and `MKZ_Param_Multi_Layer` now
@@ -406,8 +406,13 @@
   - A comment in `helper_hh_calibration._optimization_kernel()` that described
     the lower bound of gamma_t in the last attempt incorrectly. The code does
     not change (#113)
+- Full diff
+  - https://github.com/Caltech-geoquake/PySeismoSoil/compare/v0.7.0...v0.8.0
 
 ## [0.7.1] - 2026-10-11
+
+This version was not released on GitHub or PyPI, so its changes are first
+released with 0.8.0.
 
 - Added
   - An introduction in the README to the main capabilities (linear,
@@ -438,7 +443,7 @@
     now combined into parametrized tests (`pytest.mark.parametrize`). Each case
     still runs (and is reported) as a separate test
 - Full diff
-  - https://github.com/Caltech-geoquake/PySeismoSoil/compare/0.7.0...0.7.1
+  - https://github.com/Caltech-geoquake/PySeismoSoil/compare/v0.7.0...69aff68
 
 ## [0.7.0] - 2026-10-06
 
