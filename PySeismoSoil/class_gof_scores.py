@@ -28,8 +28,8 @@ class GOF_Scores:
     simulation : np.ndarray
         Same as ``simulation`` parameter.
     scores : np.ndarray
-        When ``calc_scores()`` has been run, holds the computed goodness-of-fit
-        scores.
+        The 10 goodness-of-fit scores (S1 to S10) computed by the last call of
+        ``calc_scores()``. Scores that this call did not compute are NaN.
 
     Raises
     ------
@@ -57,7 +57,7 @@ class GOF_Scores:
         self.measurement = measurement
         self.simulation = simulation
 
-        self.scores = np.full(10, None, dtype=np.float32)
+        self.scores = np.full(10, np.nan, dtype=np.float32)
 
     def __str__(self) -> str:
         """
@@ -115,8 +115,8 @@ class GOF_Scores:
 
     def get_scores(self) -> np.ndarray:
         """
-        Return entire score array, with 'None' for scores that haven't been
-        calculated.
+        Return the entire score array (S1 to S10) of the last call of
+        ``calc_scores()``, with NaN for scores that it did not calculate.
         """
         return self.scores
 
@@ -136,6 +136,10 @@ class GOF_Scores:
         """
         Calculate the goodness-of-fit scores with the given measurement and
         simulation time series.
+
+        Each call discards the scores of the earlier calls, even if it raises
+        an error. To get several groups of scores from ``get_scores()`` or
+        ``print()``, calculate them in the same call.
 
         Parameters
         ----------
@@ -190,6 +194,10 @@ class GOF_Scores:
             is computed and the time steps of the measurement and the
             simulation differ by more than 0.1%.
         """
+        # A new array, so that the scores of an earlier call are not mixed with
+        # the new ones, and an array that `get_scores()` returned is unchanged
+        self.scores = np.full(10, np.nan, dtype=np.float32)
+
         t = self.measurement[:, 0]
         n = self.measurement.shape[0]
         dt = t[1] - t[0]
