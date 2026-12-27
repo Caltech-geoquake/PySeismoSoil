@@ -38,7 +38,10 @@ class Simulation:
     Parameters
     ----------
     soil_profile : Vs_Profile
-        Soil profile.
+        Soil profile. Its last row must be the half space, i.e., have zero
+        thickness. (If the profile does not have a half space, add a row for
+        the rock below it, or use ``Vs_Profile(..., add_halfspace=True)``,
+        which gives the half space the properties of the last layer.)
     input_motion : Ground_Motion
         Input ground motion. It should be the "rock outcrop" motion if
         ``boundary`` is set to ``"elastic"``, and it should be the recorded
@@ -107,6 +110,8 @@ class Simulation:
         if not isinstance(soil_profile, Vs_Profile):
             raise TypeError('`soil_profile` must be of class `Vs_Profile`.')
 
+        hlp.check_half_space(soil_profile.vs_profile)
+
         if not isinstance(input_motion, Ground_Motion):
             raise TypeError('`input_motion` must be of class `Ground_Motion`.')
 
@@ -158,7 +163,10 @@ class Linear_Simulation(Simulation):
     Parameters
     ----------
     soil_profile : Vs_Profile
-        Soil profile.
+        Soil profile. Its last row must be the half space, i.e., have zero
+        thickness. (If the profile does not have a half space, add a row for
+        the rock below it, or use ``Vs_Profile(..., add_halfspace=True)``,
+        which gives the half space the properties of the last layer.)
     input_motion : Ground_Motion
         Input ground motion. It should be the "rock outrcop" motion if
         ``boundary`` is set to ``"elastic"``, and it should be the recorded
@@ -309,7 +317,10 @@ class Equiv_Linear_Simulation(Simulation):
     Parameters
     ----------
     soil_profile : Vs_Profile
-        Soil profile.
+        Soil profile. Its last row must be the half space, i.e., have zero
+        thickness. (If the profile does not have a half space, add a row for
+        the rock below it, or use ``Vs_Profile(..., add_halfspace=True)``,
+        which gives the half space the properties of the last layer.)
     input_motion : Ground_Motion
         Input ground motion. It should be the "rock outcrop" motion if
         ``boundary`` is set to ``"elastic"``, and it should be the recorded
@@ -453,7 +464,10 @@ class Nonlinear_Simulation(Simulation):
     Parameters
     ----------
     soil_profile : Vs_Profile
-        Soil profile.
+        Soil profile. Its last row must be the half space, i.e., have zero
+        thickness. (If the profile does not have a half space, add a row for
+        the rock below it, or use ``Vs_Profile(..., add_halfspace=True)``,
+        which gives the half space the properties of the last layer.)
     input_motion : Ground_Motion
         Input ground motion. It should be the "rock outcrop" motion if
         ``boundary`` is set to ``"elastic"``, and it should be the recorded

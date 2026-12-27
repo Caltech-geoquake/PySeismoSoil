@@ -1345,7 +1345,9 @@ def linear_tf(  # noqa: PLR0915
 
     Notes
     -----
-    Vs profile can either include a "zero thickness" layer at last or not.
+    Vs profile can either include a "zero thickness" layer at last or not. In
+    both cases, the last row is used as the half space, and its thickness is
+    ignored.
 
     Rewritten into Python between the winter of 2016 and the spring of 2017.
     """
@@ -1763,7 +1765,8 @@ def linear_site_resp(
     Parameters
     ----------
     soil_profile : np.ndarray | str
-        1D Vs profile. If it is a string, it means the file name that contains
+        1D Vs profile. The last row is used as the half space, whatever its
+        thickness is. If it is a string, it means the file name that contains
         the data. If it is a 2D array, it has the following format:
 
          +---------------+----------+---------+------------------+--------------+
