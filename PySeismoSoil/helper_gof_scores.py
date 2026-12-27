@@ -794,6 +794,9 @@ def d_10(
     so this function returns ``10 * (1 - max(r, 0))`` instead, i.e., 10 minus
     the score of Anderson (2004).
 
+    Unlike d1 to d9, which can be negative (when the simulation under-predicts
+    the measurement), this score is never negative.
+
     Parameters
     ----------
     measurement : np.ndarray
@@ -801,17 +804,21 @@ def d_10(
     simulation : np.ndarray
         Simulated time history. Must be two-columned.
     fmin : float | None, default=None
-        Minimum frequency to be considered, in units of Hz. If ``None``, it is
-        calculated as (sampling frequency)/(length of time series), using the
-        larger of the values of ``measurement`` and ``simulation``.
+        Minimum frequency to be considered, in units of Hz. Lower frequencies
+        are filtered out of both time histories (4th-order Butterworth filter
+        with zero phase shift). If ``None``, or if it is not higher than
+        (sampling frequency)/(length of time series), low frequencies are not
+        filtered out.
     fmax : float | None, default=None
-        Maximum frequency to be considered, in units of Hz. If ``None``, it is
-        calculated as (sampling frequency)/2.0, using the smaller of the values
-        of ``measurement`` and ``simulation``.
+        Maximum frequency to be considered, in units of Hz. Higher frequencies
+        are filtered out in the same way. If ``None``, or if it is not lower
+        than the Nyquist frequency, (sampling frequency)/2.0, high frequencies
+        are not filtered out.
     baseline : bool, default=True
         Whether or not to perform baseline correction of the time series.
     show_fig : bool, default=False
-        Whether or not to plot.
+        Whether or not to plot. The figure shows the time histories after the
+        baseline correction and the filtering.
 
     Returns
     -------
@@ -819,12 +826,14 @@ def d_10(
         Cross-correlation score, from 0 to 10. 0 means that the two time
         histories have the same shape (their amplitudes can be different). 10
         means that they are not correlated, or that they are negatively
-        correlated (e.g., they have opposite signs).
+        correlated (e.g., they have opposite signs). It is NaN if one of the
+        time histories is 0 at all times.
 
     Raises
     ------
     ValueError
-        If fmin is greater than fmax
+        If fmin is not smaller than fmax and the Nyquist frequency, or if the
+        time steps of measurement and simulation are different
     TypeError
         If measurement is not the same length as simulation
 
@@ -836,8 +845,6 @@ def d_10(
        Vancouver, BC, Canada: International Association for Earthquake
        Engineering.
     """
-    filter_order = 4
-
     if baseline:
         measurement = sp.baseline(measurement)
         simulation = sp.baseline(simulation)
@@ -850,18 +857,25 @@ def d_10(
     n1 = measurement.shape[0]
 
     dt2 = t2[1] - t2[0]
-    fs2 = 1.0 / dt2
     n2 = simulation.shape[0]
 
+    nyquist_freq = fs1 / 2.0
+
     if fmin is None:
-        fmin = np.max((fs1 / n1, fs2 / n2))
+        fmin = fs1 / n1
 
     if fmax is None:
-        fmax = np.min((fs1, fs2)) / 2.0
+        fmax = nyquist_freq
 
     if fmin >= fmax:
         raise ValueError(
             f'Error: fmax must be larger than fmin. (fmax={fmax}, fmin={fmin})'
+        )
+
+    if fmin >= nyquist_freq:
+        raise ValueError(
+            'fmin must be smaller than the Nyquist frequency.'
+            f' (fmin={fmin}, Nyquist frequency={nyquist_freq})'
         )
 
     if n1 != n2:
@@ -869,21 +883,20 @@ def d_10(
             'Length of measurement and simulation must be the same.'
         )
 
-    measurement = sp.bandpass(
-        measurement, [fmin, fmax], filter_order=filter_order
-    )
-    simulation = sp.bandpass(
-        simulation, [fmin, fmax], filter_order=filter_order
-    )
+    if not np.isclose(dt1, dt2, rtol=1e-3, atol=0.0):
+        raise ValueError(
+            'The time steps of measurement and simulation must be the same.'
+        )
+
+    measurement = _filter_to_band(measurement, fmin, fmax)
+    simulation = _filter_to_band(simulation, fmin, fmax)
 
     a1 = measurement[:, 1]
     a2 = simulation[:, 1]
 
-    numerator = np.sum(a1 * a2) * dt1
-
-    a1_sqr_int = np.sum(a1 * a1) * dt1
-    a2_sqr_int = np.sum(a2 * a2) * dt2
-    denominator = np.sqrt(a1_sqr_int) * np.sqrt(a2_sqr_int)
+    # The time step cancels out between the numerator and the denominator
+    numerator = np.sum(a1 * a2)
+    denominator = np.sqrt(np.sum(a1 * a1)) * np.sqrt(np.sum(a2 * a2))
 
     # `r` can exceed 1 by a rounding error
     r = np.clip(numerator / denominator, 0.0, 1.0)
@@ -908,6 +921,7 @@ def d_10(
             color='tab:blue',
         )
         ax.set_ylabel('Acceleration')
+        ax.set_title(f'Cross Correlation (S10): {d10:.2f}')
         ax.set_xlim((0, np.max([np.max(t1), np.max(t2)])))
         ax.legend()
         ax.grid(alpha=0.5)
@@ -917,6 +931,48 @@ def d_10(
         plt.tight_layout()
 
     return d10
+
+
+def _filter_to_band(
+        signal: np.ndarray, fmin: float, fmax: float
+) -> np.ndarray:
+    """
+    Filter out the frequencies outside a band, with a 4th-order filter.
+
+    A limit that is not within the frequencies that the record can resolve,
+    (sampling frequency)/(length of time series) to the Nyquist frequency, has
+    no effect.
+
+    Parameters
+    ----------
+    signal : np.ndarray
+        The time history, in two columns.
+    fmin : float
+        The lower limit of the band. Unit: Hz.
+    fmax : float
+        The upper limit of the band. Unit: Hz.
+
+    Returns
+    -------
+    np.ndarray
+        The filtered time history, in two columns.
+    """
+    fs = 1.0 / (signal[1, 0] - signal[0, 0])
+
+    # The tolerances make the choice of the filter independent of rounding
+    # errors in `fmin` and `fmax`
+    cut_low_freq = fmin > fs / len(signal) * (1 + 1e-6)
+    cut_high_freq = fmax < fs / 2.0 * (1 - 1e-6)
+    if cut_low_freq and cut_high_freq:
+        return sp.bandpass(signal, (fmin, fmax), filter_order=4)
+
+    if cut_low_freq:
+        return sp.highpass(signal, fmin, filter_order=4)
+
+    if cut_high_freq:
+        return sp.lowpass(signal, fmax, filter_order=4)
+
+    return signal
 
 
 def upArrow_op(

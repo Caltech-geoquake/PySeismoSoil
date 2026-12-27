@@ -106,3 +106,68 @@ def test_d_10__uses_fmin_and_fmax(
     simu = np.column_stack((t, signal_1Hz + simu_20Hz))
     d10 = gof.d_10(meas, simu, fmin, fmax, baseline=False)
     assert d10 == pytest.approx(expected_d10, abs=1e-3)
+
+
+@pytest.mark.parametrize('n', [4401, 4402, 4408, 4409, 4410, 4413])
+@pytest.mark.parametrize('give_default_band', [True, False])
+def test_d_10__no_filter_by_default(
+        n: int, *, give_default_band: bool
+) -> None:
+    # The records don't start and end at 0, so that any filter would change the
+    # score. `GOF_Scores.calc_scores()` passes the default band explicitly.
+    meas = np.genfromtxt(f_dir / 'sample_accel.txt')[:n]
+    noise = np.random.default_rng(0).normal(scale=np.std(meas[:, 1]), size=n)
+    simu = np.column_stack((meas[:, 0], meas[:, 1] + noise))
+    fs = 1.0 / (meas[1, 0] - meas[0, 0])
+    band = (fs / n, fs / 2.0) if give_default_band else (None, None)
+    d10 = gof.d_10(meas, simu, *band, baseline=False)
+
+    a1, a2 = meas[:, 1], simu[:, 1]
+    r = np.sum(a1 * a2) / np.sqrt(np.sum(a1**2) * np.sum(a2**2))
+    assert d10 == pytest.approx(10 * (1 - r), abs=1e-9)
+
+
+def test_d_10__low_frequencies_kept_without_fmin() -> None:
+    # Whether low frequencies are filtered out must not depend on the length of
+    # the record (it used to depend on a rounding error)
+    meas = np.genfromtxt(f_dir / 'sample_accel.txt')
+    noise = np.random.default_rng(0).normal(
+        scale=np.std(meas[:, 1]), size=len(meas)
+    )
+    simu = np.column_stack((meas[:, 0], meas[:, 1] + noise))
+    scores = [gof.d_10(meas[:n], simu[:n], fmax=25) for n in range(4400, 4413)]
+    assert np.ptp(scores) < 0.01
+
+
+def test_d_10__baseline_correction() -> None:
+    meas = np.genfromtxt(f_dir / 'sample_accel.txt')
+    simu = meas + np.array([0, 2 * np.std(meas[:, 1])])  # a constant offset
+    assert gof.d_10(meas, simu, baseline=True) < 0.1
+    assert gof.d_10(meas, simu, baseline=False) > 1
+
+
+@pytest.mark.parametrize(
+    ('kwargs', 'match'),
+    [
+        pytest.param({'fmin': 5, 'fmax': 1}, 'larger than fmin', id='order'),
+        pytest.param({'fmin': 5, 'fmax': 5}, 'larger than fmin', id='equal'),
+        pytest.param({'fmin': 60, 'fmax': 70}, 'Nyquist', id='Nyquist'),
+    ],
+)
+def test_d_10__invalid_band(kwargs: dict[str, float], match: str) -> None:
+    meas = np.genfromtxt(f_dir / 'sample_accel.txt')  # 100 Hz
+    with pytest.raises(ValueError, match=match):
+        gof.d_10(meas, meas.copy(), **kwargs)
+
+
+def test_d_10__different_records() -> None:
+    meas = np.genfromtxt(f_dir / 'sample_accel.txt')
+    with pytest.raises(TypeError, match='must be the same'):
+        gof.d_10(meas, meas[:-1])
+
+    simu = np.column_stack((meas[:, 0] / 2, meas[:, 1]))
+    with pytest.raises(
+        ValueError,
+        match='The time steps of measurement and simulation must be',
+    ):
+        gof.d_10(meas, simu)

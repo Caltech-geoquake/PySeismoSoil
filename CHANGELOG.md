@@ -117,7 +117,11 @@
     a perfect match, like in the other scores, and 10 is no (or a negative)
     correlation. It was `1 / (10 * |r|)`, which was higher for a worse match,
     and which did not see a difference in sign. It now also uses `fmin` and
-    `fmax`, which it ignored before (#43)
+    `fmax`, which it ignored before: frequencies outside this band are filtered
+    out of both records first (and the figure shows the filtered records).
+    `d_10()` now raises a `ValueError` when the time steps of the two records
+    are different. The average score includes d10 when it is calculated, so it
+    changes too (#43)
   - Tests that were too weak to catch errors are now stricter: the MKZ fitting
     test checks R^2 (it checked r), the damping curves of two actual sets of
     parameters (HH and H4) are compared with regression benchmarks, and the

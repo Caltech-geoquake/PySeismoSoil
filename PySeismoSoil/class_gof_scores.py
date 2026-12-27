@@ -172,10 +172,14 @@ class GOF_Scores:
             If the score hasn't been calculated, it will be omitted from the
             returned array.
 
+            0 is a perfect match for all the scores. d1 to d9 range from -10 to
+            10, where negative values mean that the simulation under-predicts
+            the measurement. d10 ranges from 0 to 10.
+
         Raises
         ------
         ValueError
-            If fmax is larger than fmin.
+            If fmin is not smaller than fmax.
         """
         t = self.measurement[:, 0]
         n = self.measurement.shape[0]

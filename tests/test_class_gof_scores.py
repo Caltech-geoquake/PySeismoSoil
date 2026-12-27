@@ -83,6 +83,21 @@ def test_calc_scores__scaled_simulation(meas: np.ndarray) -> None:
     assert scores[9] == pytest.approx(0.0, abs=1e-7)  # d10
 
 
+def test_calc_scores__cross_correlation_uses_fmin_and_fmax() -> None:
+    # The two signals are identical at 1 Hz, and not correlated at 20 Hz
+    t = np.arange(4000) * 0.01
+    taper = np.hanning(len(t))
+    signal_1Hz = taper * np.sin(2 * np.pi * t)
+    meas = signal_1Hz + taper * np.sin(2 * np.pi * 20 * t)
+    simu = signal_1Hz + taper * np.cos(2 * np.pi * 20 * t)
+    gof_scores = GOF_Scores(
+        np.column_stack((t, meas)), np.column_stack((t, simu))
+    )
+    for fmin, fmax, expected_d10 in [(0.1, 5, 0), (15, 25, 10)]:
+        scores = gof_scores.calc_scores(fmin, fmax, **ALL_SCORES)
+        assert scores[9] == pytest.approx(expected_d10, abs=1e-3)
+
+
 def test_batch_gof_scores__parallel_closes_pool(
         meas: np.ndarray,
         created_pools: list[multiprocessing.pool.Pool],
