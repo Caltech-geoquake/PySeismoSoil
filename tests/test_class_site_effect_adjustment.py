@@ -3,6 +3,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from PySeismoSoil import helper_site_response as sr
 from PySeismoSoil.class_ground_motion import Ground_Motion
 from PySeismoSoil.class_site_effect_adjustment import Site_Effect_Adjustment
 
@@ -14,6 +15,38 @@ def test_init() -> None:
     vs30 = 250
     z1 = 150
     Site_Effect_Adjustment(gm, vs30, z1)
+
+
+@pytest.mark.parametrize('lenient', [False, True])
+@pytest.mark.parametrize('Vs30', [945.85, 946, 950])
+def test_init__estimated_z1_below_the_smallest_valid_z1(
+        Vs30: float, *, lenient: bool
+) -> None:
+    assert sr.calc_z1_from_Vs30(Vs30) < 8  # smallest z1 with site factors
+
+    gm_in = Ground_Motion(str(f_dir / 'sample_accel.txt'), unit='gal')
+    # This used to raise a `ValueError` (without `lenient`)
+    sea = Site_Effect_Adjustment(gm_in, Vs30, lenient=lenient)
+    assert sea.z1 == 8
+    assert isinstance(sea.z1, float)
+
+    motion_out = sea.run()[0]
+    motion_out_z1_given = Site_Effect_Adjustment(gm_in, Vs30, 8).run()[0]
+    assert np.allclose(motion_out.accel, motion_out_z1_given.accel)
+
+
+def test_init__estimated_z1_within_the_valid_range() -> None:
+    gm_in = Ground_Motion(str(f_dir / 'sample_accel.txt'), unit='gal')
+    sea = Site_Effect_Adjustment(gm_in, 945)
+    assert sea.z1 == sr.calc_z1_from_Vs30(945)
+    assert sea.z1 > 8
+
+
+def test_init__given_z1_below_the_smallest_valid_z1() -> None:
+    # Only an estimated z1 is raised to 8 m, not a z1 that the user gives
+    gm_in = Ground_Motion(str(f_dir / 'sample_accel.txt'), unit='gal')
+    with pytest.raises(ValueError, match='z1_in_m should be between'):
+        Site_Effect_Adjustment(gm_in, 950, 7.9)
 
 
 def test_run__normal_case() -> None:

@@ -813,11 +813,12 @@ class Ground_Motion:
         Parameters
         ----------
         soil_profile : Vs_Profile
-            The soil profile through which to deconvolve the gound motion.
+            The soil profile through which to amplify the ground motion. Its
+            last row is used as the half space, whatever its thickness is.
         boundary : Literal['elastic', 'rigid'], default='elastic'
             The type of boundary of the bottom of the soil profile.
         show_fig : bool, default=False
-            Whether to show a figure that illustrates the deconvolution
+            Whether to show a figure that illustrates the amplification
             process.
 
         Returns
@@ -932,7 +933,8 @@ class Ground_Motion:
         Parameters
         ----------
         soil_profile : Vs_Profile
-            The soil profile through which to deconvolve the gound motion.
+            The soil profile through which to deconvolve the ground motion. Its
+            last row is used as the half space, whatever its thickness is.
         boundary : Literal['elastic', 'rigid'], default='elastic'
             The type of boundary of the bottom of the soil profile.
         show_fig : bool, default=False

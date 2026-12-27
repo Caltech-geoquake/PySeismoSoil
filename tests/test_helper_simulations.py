@@ -37,6 +37,19 @@ def test_check_layer_count() -> None:
         sim.check_layer_count(vs_profile, GGmax_and_damping_curves=mgdc_)
 
 
+def test_linear_and_equiv_linear__profile_without_half_space() -> None:
+    vs_profile = np.genfromtxt(f_dir / 'profile_FKSH14.txt')[:-1]
+    accel_in = np.genfromtxt(f_dir / 'sample_accel.txt')[::50]
+    curves = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
+
+    # These used to raise an unclear error about array dimensions
+    with pytest.raises(ValueError, match='no half space'):
+        sim.linear(vs_profile, accel_in)
+
+    with pytest.raises(ValueError, match='no half space'):
+        sim.equiv_linear(vs_profile, accel_in, curves, verbose=False)
+
+
 @pytest.mark.parametrize(
     'boundary',
     [

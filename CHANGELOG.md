@@ -3,9 +3,75 @@
 ## [Unreleased]
 
 - Changed
+  - `GOF_Scores.calc_scores()` now discards the scores of its earlier calls, so
+    `get_scores()`, `scores`, and `print()` only have the scores of the last
+    call. Before, scores that the last call did not calculate kept their old
+    values, which could be for another frequency band, and the printed average
+    included them. Code that calculates the groups of scores in separate calls,
+    and then uses `get_scores()` or `print()`, needs to calculate them in one
+    call instead. `scores` is now a new array after each call, so an array from
+    an earlier `get_scores()` call no longer changes (#169)
+  - The attributes `Vs30`, `z1`, and `PGA` of `Site_Factors` are now always
+    `float`, also for integer inputs (e.g., 300.0 instead of 300). Code that
+    puts them into file names, for example, may need to change (#170)
+  - With `lenient=True` and without `z1_in_m`, `Site_Effect_Adjustment.z1` (and
+    the title of the figure of `run()`) is now 8 m when the z1 estimated from
+    Vs30 is below 8 m, instead of the estimate. The output motion does not
+    change, because 8 m was already used for it (#168)
+  - `Linear_Simulation()`, `Equiv_Linear_Simulation()`, and
+    `Nonlinear_Simulation()` now raise a `ValueError` when the Vs profile has
+    no half space, i.e., when the thickness of its last row is not 0. If all
+    the rows are soil layers, add a row for the rock below them, with zero
+    thickness, or use `Vs_Profile(..., add_halfspace=True)`, which gives the
+    half space the properties of the last layer. If the last row is meant to be
+    the half space, set its thickness to 0. Before, `run()` failed with unclear
+    errors for such a profile. The only exception was
+    `Linear_Simulation.run(every_layer=False)`, which used the last soil layer
+    as the half space and ignored its thickness, without a warning. Code that
+    did this needs to change, and its results may change too. To get the same
+    results as before, set the thickness of the last row to 0 (#166)
+  - This also applies to the profiles that `SVM.get_randomized_profile()`
+    returns without a half space, which happens when the Vs of the last layer
+    is 1,000 m/s or higher (#48, #166)
+  - `helper_simulations.linear()` and `equiv_linear()` now raise the same
+    error, instead of an unclear one about array dimensions (#166)
+  - `Ground_Motion.amplify()`, `Ground_Motion.deconvolve()`, and the
+    amplification functions, transfer functions, and fundamental frequencies of
+    `Vs_Profile` do not change. They still use the last row of the profile as
+    the half space, whatever its thickness is. Their docstrings now say so
+    (#166)
+  - With G/Gmax curves, `HH_Calibration.fit()` and `hh_param_from_curves()` now
+    raise a `ValueError` when the last row of the Vs profile has a thickness
+    larger than 0 and material number 0, because this row is a soil layer.
+    Before, they returned the parameters of the other layers (#166)
+  - `hh_param_from_curves()` now raises a `ValueError` with a message when
+    `curves` does not have the curves of every soil layer. Before, it raised an
+    `AssertionError` without a message, or left out the last layer if the
+    profile had no half space (#166)
   - `SVM.get_discretized_profile()` now raises a `ValueError` that names the
     argument when `Vs_increment` or `fixed_thk` is not positive (#82)
 - Fixed
+  - `Site_Effect_Adjustment()` without `z1_in_m` no longer raises a
+    `ValueError` about z1 for valid Vs30 values above about 945.8 m/s (up to
+    950 m/s). The z1 that it estimates from Vs30 is slightly below 8 m for
+    them, which is the smallest z1 that has site factors, so it now uses 8 m. A
+    `z1_in_m` below 8 m that the user gives still raises the error (#168)
+  - `Site_Factors()` now converts Vs30, z1, and PGA to `float` before it checks
+    their ranges. With `PGA_in_g=np.float32(0.01)`, which is slightly smaller
+    than 0.01, it now raises the same error as for other PGA values that are
+    too small, or uses 0.01 g with `lenient=True`. Before,
+    `get_amplification()` and `get_phase_shift()` failed with "One of the
+    requested xi is out of bounds in dimension 2" in both cases. The errors
+    about values out of range now also show the value (#170)
+  - The calibration functions no longer leave out the last soil layer of a Vs
+    profile that has several soil layers and no half space. This affects
+    `HH_Calibration.fit()`, `hh_param_from_profile()`,
+    `hh_param_from_curves()`, `Damping_Calibration.get_damping_curves()`,
+    `get_HH_x_param()`, and `get_H4_x_param()`: they now leave out the last row
+    only if its thickness is 0, the same as `Vs_Profile.n_layer`. The results
+    for the other layers do not change. `HH_Calibration` can now also calibrate
+    such a profile with `Tmax_profile`, which always raised a `ValueError`
+    before (#166)
   - `SVM.get_discretized_profile()` failing for many valid values of
     `Vs_increment` (such as 1 m/s, or values close to the max Vs), because the
     half space was treated as a soil layer (#82)

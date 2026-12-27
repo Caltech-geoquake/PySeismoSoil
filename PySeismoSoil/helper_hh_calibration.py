@@ -85,10 +85,10 @@ def hh_param_from_profile(
     Parameters
     ----------
     vs_profile : np.ndarray
-        Shear-wave velocity profile, as a 2D numpy array. The last row is the
-        half space, which gets no HH parameters. (A single row with a positive
-        thickness is one soil layer without a half space.) It should have the
-        following columns:
+        Shear-wave velocity profile, as a 2D numpy array. If the thickness of
+        the last row is 0, it is the half space, which gets no HH parameters.
+        Otherwise, all the rows are soil layers. It should have the following
+        columns:
 
             +---------------+----------+---------+---------+-----------------+
             | Thickness (m) | Vs (m/s) | Damping | Density | Material Number |
@@ -207,10 +207,10 @@ def hh_param_from_curves(
     Parameters
     ----------
     vs_profile : np.ndarray
-        Shear-wave velocity profile, as a 2D numpy array. The last row is the
-        half space, which gets no HH parameters. (A single row with a positive
-        thickness is one soil layer without a half space.) It should have the
-        following columns:
+        Shear-wave velocity profile, as a 2D numpy array. If the thickness of
+        the last row is 0, it is the half space, which gets no HH parameters.
+        Otherwise, all the rows are soil layers. It should have the following
+        columns:
             +---------------+----------+---------+---------+-----------------+
             | Thickness (m) | Vs (m/s) | Damping | Density | Material Number |
             +===============+==========+=========+=========+=================+
@@ -263,7 +263,8 @@ def hh_param_from_curves(
     ------
     ValueError
         When ``vs_profile`` is only a half space, the material number of a soil
-        layer is 0, or ``HH_G_file_dir`` is ``None``
+        layer is 0, ``curves`` does not have the curves of every soil layer, or
+        ``HH_G_file_dir`` is ``None``
     """  # noqa: E501
     phi = 30.0
 
@@ -277,15 +278,24 @@ def hh_param_from_curves(
         mat = soil_layers[:, -1]
         rho = soil_layers[:, 3]
         # `check_Vs_profile_format()` allows 0 in the last row, which is a soil
-        # layer if it is the only row
+        # layer if its thickness is not 0
         if np.any(mat <= 0):
             raise ValueError(
                 'The material number of a soil layer should be positive, '
-                'because it tells which curves belong to the layer.'
+                'because it tells which curves belong to the layer. (The last '
+                'row is a soil layer too, unless its thickness is 0.)'
             )
     else:  # only 2 columns
         mat = np.arange(1, n_layer + 1)
         rho = _calc_rho(h, Vs)
+
+    n_sets_of_curves = curves.shape[1] // 4  # 4 columns for each layer
+    if np.max(mat) > n_sets_of_curves:
+        raise ValueError(
+            f'`curves` has {n_sets_of_curves} set(s) of curves, but the soil '
+            f'layers in `vs_profile` need {int(np.max(mat))}. (The last row '
+            'is a soil layer too, unless its thickness is 0.)'
+        )
 
     if Tmax is not None:
         hlp.assert_array_length(Tmax, n_layer)

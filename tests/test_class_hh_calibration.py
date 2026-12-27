@@ -203,6 +203,47 @@ def test_fit__one_layer_without_half_space(*, use_curves: bool) -> None:
     )
 
 
+@pytest.mark.parametrize('use_curves', [False, True])
+def test_fit__several_layers_without_half_space(*, use_curves: bool) -> None:
+    layers = [
+        [5.0, 200.0, 0.02, 1800.0, 1.0],
+        [10.0, 300.0, 0.02, 1900.0, 2.0],
+        [15.0, 400.0, 0.01, 2000.0, 3.0],
+    ]
+    half_space = [0.0, 1000.0, 0.01, 2200.0, 0.0]
+    curves = None
+    if use_curves:
+        curves = Multiple_GGmax_Curves(str(f_dir / 'curve_FKSH14.txt'))
+        del curves[3:]  # only keep the curves of the three layers
+
+    # The last layer used to be taken as the half space (and left out)
+    param, param_with_half_space = [
+        HH_Calibration(Vs_Profile(np.array(rows)), GGmax_curves=curves).fit(
+            verbose=False
+        )
+        for rows in (layers, [*layers, half_space])
+    ]
+    assert param.n_layer == 3
+    assert np.allclose(
+        param.serialize_to_2D_array(),
+        param_with_half_space.serialize_to_2D_array(),
+        rtol=1e-6,
+        atol=0.0,
+    )
+
+
+def test_fit__several_layers_without_half_space__with_Tmax() -> None:
+    # `HH_Calibration()` used to need 3 values, and `fit()` only 2
+    vs_profile = Vs_Profile(np.array([[5.0, 200.0], [10, 300], [15, 400]]))
+    hh_c = HH_Calibration(vs_profile, Tmax_profile=np.array([3e4, 6e4, 9e4]))
+    param = hh_c.fit(verbose=False)
+    assert [p['Tmax'] for p in param.param_list] == pytest.approx([
+        3e4,
+        6e4,
+        9e4,
+    ])
+
+
 def test_fit__one_layer_without_half_space__with_Tmax() -> None:
     vs_profile = Vs_Profile(np.array([[10.0, 200.0]]))
     hh_c = HH_Calibration(vs_profile, Tmax_profile=np.array([5e4]))

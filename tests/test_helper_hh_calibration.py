@@ -256,39 +256,59 @@ def test_hh_param_from_profile() -> None:
 
 # The density, the stress, and the strength of a layer don't depend on what is
 # below it, so the half space must not change the HH parameters
-@pytest.mark.parametrize('Vs', [150.0, 300.0, 600.0, 900.0])
-def test_hh_param_from_profile__one_layer_without_half_space(
-        Vs: float,
-) -> None:
-    layer = [10.0, Vs]
-    param = hhc.hh_param_from_profile(np.array([layer]), verbose=False)
+@pytest.mark.parametrize(
+    'Vs',
+    [
+        pytest.param([150.0], id='one_layer__Vs_150'),
+        pytest.param([300.0], id='one_layer__Vs_300'),
+        pytest.param([600.0], id='one_layer__Vs_600'),
+        pytest.param([900.0], id='one_layer__Vs_900'),
+        pytest.param([150.0, 600.0], id='two_layers'),
+        pytest.param([150.0, 300.0, 900.0], id='three_layers'),
+    ],
+)
+def test_hh_param_from_profile__without_half_space(Vs: list[float]) -> None:
+    layers = [[10.0, Vs_] for Vs_ in Vs]
+    param = hhc.hh_param_from_profile(np.array(layers), verbose=False)
     param_with_half_space = hhc.hh_param_from_profile(
-        np.array([layer, [0.0, 1000.0]]), verbose=False
+        np.array([*layers, [0.0, 1000.0]]), verbose=False
     )
-    assert param.shape == (9, 1)
+    assert param.shape == (9, len(Vs))
     assert np.allclose(param, param_with_half_space, rtol=1e-10, atol=0.0)
 
 
 @pytest.mark.parametrize(
-    ('layer', 'half_space'),
+    ('layers', 'half_space'),
     [
-        pytest.param([10.0, 200.0], [0.0, 1000.0], id='two_columns'),
         pytest.param(
-            [10.0, 200.0, 0.02, 1800.0, 2.0],
+            [[10.0, 200.0]], [0.0, 1000.0], id='one_layer__two_columns'
+        ),
+        pytest.param(
+            [[10.0, 200.0, 0.02, 1800.0, 2.0]],
             [0.0, 1000.0, 0.01, 2200.0, 0.0],
-            id='five_columns',
+            id='one_layer__five_columns',
+        ),
+        pytest.param(
+            [[10.0, 200.0], [5.0, 300.0]],
+            [0.0, 1000.0],
+            id='two_layers__two_columns',
+        ),
+        pytest.param(
+            [[10.0, 200.0, 0.02, 1800.0, 2.0], [5.0, 300.0, 0.02, 1900.0, 1]],
+            [0.0, 1000.0, 0.01, 2200.0, 0.0],
+            id='two_layers__five_columns',
         ),
     ],
 )
-def test_hh_param_from_curves__one_layer_without_half_space(
-        layer: list[float], half_space: list[float]
+def test_hh_param_from_curves__without_half_space(
+        layers: list[list[float]], half_space: list[float]
 ) -> None:
     curves = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
-    param = hhc.hh_param_from_curves(np.array([layer]), curves, verbose=False)
+    param = hhc.hh_param_from_curves(np.array(layers), curves, verbose=False)
     param_with_half_space = hhc.hh_param_from_curves(
-        np.array([layer, half_space]), curves, verbose=False
+        np.array([*layers, half_space]), curves, verbose=False
     )
-    assert param.shape == (9, 1)
+    assert param.shape == (9, len(layers))
     assert np.allclose(param, param_with_half_space, rtol=1e-6, atol=0.0)
 
 
@@ -304,11 +324,46 @@ def test_hh_param_from_curves__one_layer_hand_calculated_case() -> None:
     assert np.allclose(param[[5, 7], 0], [Gmax, Tmax], rtol=1e-10, atol=0.0)
 
 
-def test_hh_param_from_curves__one_layer_with_material_number_0() -> None:
+@pytest.mark.parametrize(
+    'vs_profile',
+    [
+        pytest.param([[10.0, 200.0, 0.02, 1800.0, 0.0]], id='one_layer'),
+        pytest.param(
+            [[10.0, 200.0, 0.02, 1800.0, 1], [5.0, 760.0, 0.01, 2200.0, 0.0]],
+            id='last_of_two_layers',
+        ),
+    ],
+)
+def test_hh_param_from_curves__soil_layer_with_material_number_0(
+        vs_profile: list[list[float]],
+) -> None:
     curves = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
-    vs_profile = np.array([[10.0, 200.0, 0.02, 1800.0, 0.0]])
     with pytest.raises(ValueError, match='material number of a soil layer'):
-        hhc.hh_param_from_curves(vs_profile, curves, verbose=False)
+        hhc.hh_param_from_curves(np.array(vs_profile), curves, verbose=False)
+
+
+@pytest.mark.parametrize(
+    'vs_profile',
+    [
+        pytest.param([[10.0, 200.0], [5.0, 300.0]], id='without_half_space'),
+        pytest.param(
+            [[10.0, 200.0], [5.0, 300.0], [0.0, 760.0]], id='with_half_space'
+        ),
+        pytest.param(
+            [[10.0, 200.0, 0.02, 1800.0, 2.0], [0.0, 760.0, 0.01, 2200.0, 0]],
+            id='large_material_number',
+        ),
+    ],
+)
+def test_hh_param_from_curves__not_enough_curves(
+        vs_profile: list[list[float]],
+) -> None:
+    curves = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
+    curves_of_one_layer = curves[:, :4]
+    with pytest.raises(ValueError, match=r'`curves` has 1 set.* need 2'):
+        hhc.hh_param_from_curves(
+            np.array(vs_profile), curves_of_one_layer, verbose=False
+        )
 
 
 def test_hh_param__only_a_half_space() -> None:

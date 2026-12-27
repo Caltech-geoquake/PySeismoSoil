@@ -93,31 +93,47 @@ def test_get_damping_curves__check_use_Darendeli_Dmin_correct() -> None:
 
 @pytest.mark.parametrize('use_Darendeli_Dmin', [False, True])
 @pytest.mark.parametrize(
-    ('layer', 'half_space'),
+    ('layers', 'half_space'),
     [
-        pytest.param([10.0, 200.0], [0.0, 1000.0], id='two_columns'),
         pytest.param(
-            [10.0, 200.0, 0.02, 1800.0, 1.0],
+            [[10.0, 200.0]], [0.0, 1000.0], id='one_layer__two_columns'
+        ),
+        pytest.param(
+            [[10.0, 200.0, 0.02, 1800.0, 1.0]],
             [0.0, 1000.0, 0.01, 2200.0, 0.0],
-            id='five_columns',
+            id='one_layer__five_columns',
+        ),
+        pytest.param(
+            [[5.0, 200.0], [10.0, 300.0], [15.0, 400.0]],
+            [0.0, 1000.0],
+            id='three_layers__two_columns',
+        ),
+        pytest.param(
+            [
+                [5.0, 200.0, 0.02, 1800.0, 1.0],
+                [10.0, 300.0, 0.02, 1900.0, 2.0],
+                [15.0, 400.0, 0.01, 2000.0, 3.0],
+            ],
+            [0.0, 1000.0, 0.01, 2200.0, 0.0],
+            id='three_layers__five_columns',
         ),
     ],
 )
-def test_get_damping_curves__one_layer_without_half_space(
-        layer: list[float],
+def test_get_damping_curves__without_half_space(
+        layers: list[list[float]],
         half_space: list[float],
         *,
         use_Darendeli_Dmin: bool,
 ) -> None:
     # The stress in a layer doesn't depend on what is below it, so the half
-    # space must not change the damping curve
+    # space must not change the damping curves
     mdc, mdc_with_half_space = [
         Damping_Calibration(Vs_Profile(np.array(rows))).get_damping_curves(
             use_Darendeli_Dmin=use_Darendeli_Dmin
         )
-        for rows in ([layer], [layer, half_space])
+        for rows in (layers, [*layers, half_space])
     ]
-    assert mdc.n_layer == 1
+    assert mdc.n_layer == len(layers)
     assert np.allclose(
         mdc.get_curve_matrix(),
         mdc_with_half_space.get_curve_matrix(),

@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 import PySeismoSoil.helper_generic as hlp
+from PySeismoSoil.class_Vs_profile import Vs_Profile
 
 f_dir = Path(__file__).resolve().parent / 'files'
 
@@ -127,7 +128,18 @@ def test_check_numbers_valid() -> None:
             [[10.0, 200.0], [0.0, 760.0]], 1, id='one_layer_and_half_space'
         ),
         pytest.param(
-            [[10.0, 200.0], [5.0, 760.0]], 1, id='last_row_has_a_thickness'
+            [[10.0, 200.0], [5.0, 760.0]],
+            2,
+            id='two_layers_without_half_space',
+        ),
+        pytest.param(
+            [
+                [10.0, 200.0, 0.02, 1800.0, 1.0],
+                [5.0, 300.0, 0.02, 1900.0, 2.0],
+                [15.0, 760.0, 0.01, 2000.0, 3.0],
+            ],
+            3,
+            id='three_layers_without_half_space__five_columns',
         ),
         pytest.param([[10.0, 200.0]], 1, id='one_layer_without_half_space'),
         pytest.param(
@@ -142,6 +154,7 @@ def test_extract_soil_layers(
 ) -> None:
     soil_layers = hlp.extract_soil_layers(np.array(vs_profile))
     assert np.array_equal(soil_layers, vs_profile[:n_soil_layers])
+    assert len(soil_layers) == Vs_Profile(np.array(vs_profile)).n_layer
 
 
 def test_extract_soil_layers__only_a_half_space() -> None:
