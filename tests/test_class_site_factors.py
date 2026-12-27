@@ -1,4 +1,5 @@
 import itertools
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -87,6 +88,7 @@ def test_find_neighbors() -> None:
         pytest.param([0, 1, 2, 3, 4, 5, 6, 7], id='original_order'),
         pytest.param([0, 1, 2, 3, 5, 6, 4, 7], id='another_order'),
         pytest.param([7, 6, 5, 4, 3, 2, 1, 0], id='reversed_order'),
+        pytest.param([3, 0, 6, 5, 1, 7, 2, 4], id='shuffled_order'),
     ],
 )
 @pytest.mark.parametrize(
@@ -120,7 +122,8 @@ def test_interpolate(
     ['Fourier_nl_hh', 'Fourier_eq_hh', 'response_spectrum', 'phase'],
 )
 def test_factors__trilinear_interpolation(factor: str) -> None:
-    # Compare with a weighted average of the 8 reference curves
+    # Compare with a weighted average of the 8 reference curves: the geometric
+    # mean for the amplification factors, the arithmetic mean for the phase
     Vs30, z1, PGA = 265, 128, 0.25
     weights = [
         {250: 0.7, 300: 0.3},
@@ -150,9 +153,24 @@ def test_factors__trilinear_interpolation(factor: str) -> None:
     for Vs30_, z1_, PGA_ in itertools.product(*weights):
         weight = weights[0][Vs30_] * weights[1][z1_] * weights[2][PGA_]
         _, curve = SF._query(Vs30=Vs30_, z1=z1_, PGA=PGA_, **query)
-        expected += weight * curve[: len(expected)]
+        curve = curve[: len(expected)]
+        expected += weight * (curve if factor == 'phase' else np.log(curve))
+
+    if factor != 'phase':
+        expected = np.exp(expected)
 
     assert np.allclose(actual, expected, rtol=1e-10, atol=1e-12)
+
+
+@pytest.mark.parametrize('spectrum', ['fs', 'rs'])
+@pytest.mark.parametrize('method', ['nl_hh', 'eq_hh'])
+def test_amplification_data__positive(spectrum: str, method: str) -> None:
+    # Because the logarithms of the amplification factors are interpolated
+    dir_amplif = Path(SF(300, 100, 0.3).dir_amplif)
+    files = list(dir_amplif.glob(f'*_af_{spectrum}_{method}_avg.csv'))
+    assert len(files) == 128
+    for file in files:
+        assert np.all(np.loadtxt(file, delimiter=',') > 0)
 
 
 @pytest.mark.parametrize(

@@ -66,6 +66,7 @@ MAX_PGA_G = 1.5
 # has 8 corners (the "reference grids"), and the query point has 3 coordinates.
 NUM_REFERENCE_GRIDS = 8
 NUM_INTERP_DIMENSIONS = 3
+NUM_COORDINATES_PER_AXIS = 2
 
 
 class Site_Factors:
@@ -73,9 +74,12 @@ class Site_Factors:
     Class implementation of site response factors.
 
     The factors were proposed by Shi, Asimaki, and Graves (2019). They are
-    available at the reference points given by ``Vs30_array``, ``z1_array``,
-    and ``PGA_array``. Between these points, trilinear interpolation is used
-    (linear in Vs30, z1, and PGA, not in their logarithms).
+    available at the valid combinations of the values in ``Vs30_array``,
+    ``z1_array``, and ``PGA_array`` (the reference points). Between these
+    points, trilinear interpolation is used (linear in Vs30, z1, and PGA, not
+    in their logarithms). The amplification factors are ratios, so their
+    natural logarithms are interpolated. The phase shifts are interpolated
+    directly.
 
     Parameters
     ----------
@@ -377,7 +381,15 @@ class Site_Factors:
             points.append((Vs30_grid, z1_grid, PGA_grid))
             y_list.append(y)
 
-        y_interp = Site_Factors._interpolate(points, y_list, (Vs30, z1, PGA))
+        if amplif_or_phase == 'amplif':  # ratios (always > 0)
+            ln_y_list = [np.log(y) for y in y_list]
+            y_interp = np.exp(
+                Site_Factors._interpolate(points, ln_y_list, (Vs30, z1, PGA))
+            )
+        else:
+            y_interp = Site_Factors._interpolate(
+                points, y_list, (Vs30, z1, PGA)
+            )
 
         if Fourier:
             index_trunc = 139  # truncate at frequency = 20 Hz
@@ -627,7 +639,7 @@ class Site_Factors:
             strict=True,
         )
         if (
-            any(len(axis) != 2 for axis in axes)  # noqa: PLR2004
+            any(len(axis) != NUM_COORDINATES_PER_AXIS for axis in axes)
             or len(set(zip(*positions, strict=True))) != NUM_REFERENCE_GRIDS
         ):
             raise ValueError('`ref_points` must be the 8 corners of a cuboid.')
