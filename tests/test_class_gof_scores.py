@@ -80,7 +80,7 @@ def test_str__after_calc_scores(meas: np.ndarray) -> None:
         ),
     ],
 )
-@pytest.mark.filterwarnings('error')  # e.g., for the mean of an empty array
+@pytest.mark.filterwarnings('error::RuntimeWarning')  # mean of empty array
 def test_average_score__without_cross_correlation(
         meas: np.ndarray,
         capsys: pytest.CaptureFixture[str],

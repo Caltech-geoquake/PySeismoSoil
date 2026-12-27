@@ -221,6 +221,23 @@ def test_d_10__invalid_band(kwargs: dict[str, float], match: str) -> None:
         gof.d_10(meas, meas.copy(), **kwargs)
 
 
+@pytest.mark.parametrize('baseline', [True, False])
+@pytest.mark.parametrize('name', ['measurement', 'simulation'])
+def test_d_10__invalid_records(name: str, *, baseline: bool) -> None:
+    meas = np.genfromtxt(f_dir / 'sample_accel.txt')
+    nan_in_time = meas.copy()
+    nan_in_time[1, 0] = np.nan
+    for invalid_record, error, match in [
+        (nan_in_time, ValueError, f'`{name}` should contain no NaN'),
+        (meas[:, 1], TypeError, f'`{name}` should be a 2D numpy array'),
+        (meas.tolist(), TypeError, f'`{name}` should be a numpy array'),
+    ]:
+        records = {'measurement': meas, 'simulation': meas}
+        records[name] = invalid_record
+        with pytest.raises(error, match=match):
+            gof.d_10(**records, fmin=0.1, fmax=10, baseline=baseline)
+
+
 def test_d_10__different_records() -> None:
     meas = np.genfromtxt(f_dir / 'sample_accel.txt')
     with pytest.raises(TypeError, match='must be the same'):

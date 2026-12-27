@@ -802,7 +802,9 @@ def d_10(
     measurement : np.ndarray
         Measured time history. Must be two-columned.
     simulation : np.ndarray
-        Simulated time history. Must be two-columned.
+        Simulated time history. Must be two-columned. Its time column is only
+        compared with the one of ``measurement``, which is then used for both
+        time histories.
     fmin : float | None, default=None
         Minimum frequency to be considered, in units of Hz. Lower frequencies
         are filtered out of both time histories (4th-order Butterworth filter
@@ -836,9 +838,11 @@ def d_10(
     ValueError
         If fmin is not smaller than fmax and the Nyquist frequency, if fmax is
         not higher than (sampling frequency)/(length of time series), or if the
-        time steps of measurement and simulation differ by more than 0.1%
+        time steps of measurement and simulation differ by more than 0.1%, or
+        if measurement or simulation contains NaN or infinite values
     TypeError
-        If measurement is not the same length as simulation
+        If measurement or simulation is not a two-columned numpy array, or if
+        measurement is not the same length as simulation
 
     References
     ----------
@@ -848,6 +852,9 @@ def d_10(
        Vancouver, BC, Canada: International Association for Earthquake
        Engineering.
     """
+    hlp.check_two_column_format(measurement, name='`measurement`')
+    hlp.check_two_column_format(simulation, name='`simulation`')
+
     t1 = measurement[:, 0]
     t2 = simulation[:, 0]
 
@@ -932,7 +939,7 @@ def d_10(
             linewidth=0.75,
             color='tab:blue',
         )
-        ax.set_xlabel('Time [s]')
+        ax.set_xlabel('Time (s)')
         ax.set_ylabel('Acceleration')
         ax.set_title(f'Cross Correlation (S10): {d10:.2f}')
         ax.set_xlim((0, np.max([np.max(t1), np.max(t2)])))
