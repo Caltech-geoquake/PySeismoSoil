@@ -785,39 +785,64 @@ def d_10(
         show_fig: bool = False,
 ) -> float:
     """
-    Cross-correlation measure of goodness-of-fit, as described in: Anderson
-    (2004).
+    Calculate the cross-correlation score of goodness-of-fit.
+
+    It is based on the cross-correlation measure of Anderson (2004), which is
+    ``10 * max(r, 0)``, where ``r`` is the normalized cross-correlation of the
+    two time histories without any time shift. In that scheme, 10 is a perfect
+    match. In the other scores of this module (d1 to d9), 0 is a perfect match,
+    so this function returns ``10 * (1 - max(r, 0))`` instead, i.e., 10 minus
+    the score of Anderson (2004).
+
+    Unlike d1 to d9, which can be negative (when the simulation under-predicts
+    the measurement), this score is never negative.
 
     Parameters
     ----------
     measurement : np.ndarray
         Measured time history. Must be two-columned.
     simulation : np.ndarray
-        Simulated time history. Must be two-columned.
+        Simulated time history. Must be two-columned. Its time column is only
+        compared with the one of ``measurement``, which is then used for both
+        time histories.
     fmin : float | None, default=None
-        Minimum frequency to be considered, in units of Hz. If ``None``, it is
-        calculated as (sampling frequency)/(length of time series), using the
-        larger of the values of ``measurement`` and ``simulation``.
+        Minimum frequency to be considered, in units of Hz. Lower frequencies
+        are filtered out of both time histories (4th-order Butterworth filter
+        with zero phase shift). If ``None``, or if it is not higher than
+        (sampling frequency)/(length of time series), low frequencies are not
+        filtered out.
     fmax : float | None, default=None
-        Maximum frequency to be considered, in units of Hz. If ``None``, it is
-        calculated as (sampling frequency)/2.0, using the smaller of the values
-        of ``measurement`` and ``simulation``.
+        Maximum frequency to be considered, in units of Hz. Higher frequencies
+        are filtered out in the same way. If ``None``, or if it is not lower
+        than the Nyquist frequency, (sampling frequency)/2.0, high frequencies
+        are not filtered out. It must be higher than (sampling
+        frequency)/(length of time series).
     baseline : bool, default=True
         Whether or not to perform baseline correction of the time series.
     show_fig : bool, default=False
-        Whether or not to plot.
+        Whether or not to plot. The figure shows the time histories after the
+        baseline correction and the filtering.
 
     Returns
     -------
     d10 : float
-        Cross correlation score.
+        Cross-correlation score, from 0 to 10. 0 means that the two time
+        histories have the same shape (their amplitudes can be different). 10
+        means that they are not correlated, or that they are negatively
+        correlated (e.g., they have opposite signs). It is NaN if one of the
+        time histories is 0 at all times, or if it is constant and ``baseline``
+        is ``True``.
 
     Raises
     ------
     ValueError
-        If fmin is greater than fmax
+        If fmin is not smaller than fmax and the Nyquist frequency, if fmax is
+        not higher than (sampling frequency)/(length of time series), or if the
+        time steps of measurement and simulation differ by more than 0.1%, or
+        if measurement or simulation contains NaN or infinite values
     TypeError
-        If measurement is not the same length as simulation
+        If measurement or simulation is not a two-columned numpy array, or if
+        measurement is not the same length as simulation
 
     References
     ----------
@@ -827,33 +852,42 @@ def d_10(
        Vancouver, BC, Canada: International Association for Earthquake
        Engineering.
     """
-    if baseline:
-        measurement = sp.baseline(measurement)
-        simulation = sp.baseline(simulation)
+    hlp.check_two_column_format(measurement, name='`measurement`')
+    hlp.check_two_column_format(simulation, name='`simulation`')
 
     t1 = measurement[:, 0]
-    a1 = measurement[:, 1]
-
     t2 = simulation[:, 0]
-    a2 = simulation[:, 1]
 
     dt1 = t1[1] - t1[0]
     fs1 = 1.0 / dt1
     n1 = measurement.shape[0]
-
-    dt2 = t2[1] - t2[0]
-    fs2 = 1.0 / dt2
     n2 = simulation.shape[0]
 
+    freq_resolution = fs1 / n1
+    nyquist_freq = fs1 / 2.0
+
     if fmin is None:
-        fmin = np.max((fs1 / n1, fs2 / n2))
+        fmin = freq_resolution
 
     if fmax is None:
-        fmax = np.min((fs1, fs2)) / 2.0
+        fmax = nyquist_freq
 
-    if fmin >= fmax:
+    if not fmin < fmax:  # not `fmin >= fmax`, which is `False` for NaN
         raise ValueError(
             f'Error: fmax must be larger than fmin. (fmax={fmax}, fmin={fmin})'
+        )
+
+    if fmax <= freq_resolution:
+        raise ValueError(
+            'fmax must be larger than the lowest frequency that the time'
+            f' history can resolve. (fmax={fmax}, lowest frequency='
+            f'{freq_resolution})'
+        )
+
+    if fmin >= nyquist_freq:
+        raise ValueError(
+            'fmin must be smaller than the Nyquist frequency.'
+            f' (fmin={fmin}, Nyquist frequency={nyquist_freq})'
         )
 
     if n1 != n2:
@@ -861,13 +895,31 @@ def d_10(
             'Length of measurement and simulation must be the same.'
         )
 
-    numerator = np.sum(a1 * a2) * dt1
+    # Both have the same length, so this compares the average time steps, which
+    # are less sensitive to rounded time values than `t[1] - t[0]`
+    if not np.isclose(t1[-1] - t1[0], t2[-1] - t2[0], rtol=1e-3, atol=0.0):
+        raise ValueError(
+            'The time steps of measurement and simulation must be the same.'
+        )
 
-    a1_sqr_int = np.sum(a1 * a1) * dt1
-    a2_sqr_int = np.sum(a2 * a2) * dt2
-    denominator = np.sqrt(a1_sqr_int) * np.sqrt(a2_sqr_int)
+    # Use `t1` for both, because the time steps can differ slightly (e.g., when
+    # they are rounded), and then the two filters would not be the same
+    simulation = np.column_stack((t1, simulation[:, 1]))
 
-    d10 = 1 / (10 * np.abs(numerator / denominator))
+    if baseline:
+        measurement = sp.baseline(measurement)
+        simulation = sp.baseline(simulation)
+
+    a1 = _filter_to_band(measurement, fmin, fmax)[:, 1]
+    a2 = _filter_to_band(simulation, fmin, fmax)[:, 1]
+
+    # The time step cancels out between the numerator and the denominator
+    numerator = np.sum(a1 * a2)
+    denominator = np.sqrt(np.sum(a1 * a1)) * np.sqrt(np.sum(a2 * a2))
+
+    # `r` can exceed 1 by a rounding error
+    r = np.clip(numerator / denominator, 0.0, 1.0)
+    d10 = float(10.0 * (1.0 - r))
 
     # Plotting
     if show_fig:
@@ -875,19 +927,21 @@ def d_10(
 
         ax.plot(
             t2,
-            simulation[:, 1],
+            a2,
             label='Simulation',
             linewidth=0.75,
             color='tab:orange',
         )
         ax.plot(
             t1,
-            measurement[:, 1],
+            a1,
             label='Measurement',
             linewidth=0.75,
             color='tab:blue',
         )
+        ax.set_xlabel('Time (s)')
         ax.set_ylabel('Acceleration')
+        ax.set_title(f'Cross Correlation (S10): {d10:.2f}')
         ax.set_xlim((0, np.max([np.max(t1), np.max(t2)])))
         ax.legend()
         ax.grid(alpha=0.5)
@@ -897,6 +951,48 @@ def d_10(
         plt.tight_layout()
 
     return d10
+
+
+def _filter_to_band(
+        signal: np.ndarray, fmin: float, fmax: float
+) -> np.ndarray:
+    """
+    Filter out the frequencies outside a band, with a 4th-order filter.
+
+    A limit that is not within the frequencies that the record can resolve,
+    (sampling frequency)/(length of time series) to the Nyquist frequency, has
+    no effect.
+
+    Parameters
+    ----------
+    signal : np.ndarray
+        The time history, in two columns.
+    fmin : float
+        The lower limit of the band. Unit: Hz.
+    fmax : float
+        The upper limit of the band. Unit: Hz.
+
+    Returns
+    -------
+    np.ndarray
+        The filtered time history, in two columns.
+    """
+    fs = 1.0 / (signal[1, 0] - signal[0, 0])
+
+    # The tolerances make the choice of the filter independent of rounding
+    # errors in `fmin` and `fmax` (0.9999 is also used in `sp.bandpass()`)
+    cut_low_freq = fmin > fs / len(signal) * (1 + 1e-6)
+    cut_high_freq = fmax < fs / 2.0 * 0.9999
+    if cut_low_freq and cut_high_freq:
+        return sp.bandpass(signal, (fmin, fmax), filter_order=4)
+
+    if cut_low_freq:
+        return sp.highpass(signal, fmin, filter_order=4)
+
+    if cut_high_freq:
+        return sp.lowpass(signal, fmax, filter_order=4)
+
+    return signal
 
 
 def upArrow_op(
