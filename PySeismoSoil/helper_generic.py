@@ -603,9 +603,9 @@ def extract_soil_layers(vs_profile: np.ndarray) -> np.ndarray:
     """
     Get the rows of a Vs profile that are soil layers.
 
-    The last row is taken as the half space and left out, whatever its
-    thickness is. The exception is a profile with a single row of positive
-    thickness: this row is one soil layer without a half space, so it is kept.
+    If the thickness of the last row is 0, it is the half space, so it is left
+    out. Otherwise, the profile has no half space, and all its rows are soil
+    layers (as counted by ``Vs_Profile.n_layer``).
 
     Parameters
     ----------
@@ -622,16 +622,16 @@ def extract_soil_layers(vs_profile: np.ndarray) -> np.ndarray:
     ValueError
         When ``vs_profile`` is only a half space
     """
-    if len(vs_profile) > 1:
-        return vs_profile[:-1]
+    if vs_profile[-1, 0] != 0:
+        return vs_profile
 
-    if vs_profile[0, 0] == 0:
+    if len(vs_profile) == 1:
         raise ValueError(
             'The Vs profile is only a half space (a single row with zero '
             'thickness). It needs at least one soil layer.'
         )
 
-    return vs_profile
+    return vs_profile[:-1]
 
 
 def is_int(number: Any) -> bool:

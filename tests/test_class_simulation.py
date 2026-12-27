@@ -307,7 +307,9 @@ def test_nonlinear_init() -> None:
         )
 
 
-@pytest.mark.parametrize(
+# All the simulations, with input data for the five soil layers of
+# `profile_FKSH14.txt`
+with_every_simulation = pytest.mark.parametrize(
     'run_simulation',
     [
         pytest.param(
@@ -343,6 +345,9 @@ def test_nonlinear_init() -> None:
         ),
     ],
 )
+
+
+@with_every_simulation
 def test_run__rediscretized_profile_has_input_densities(
         tmp_path: Path,
         run_simulation: Callable[
@@ -362,3 +367,50 @@ def test_run__rediscretized_profile_has_input_densities(
     density_of_material = dict(zip(material_number, rho, strict=True))
     expected_density = [density_of_material[mat] for mat in new_profile[:, 4]]
     assert np.allclose(new_profile[:, 3], expected_density)
+
+
+@with_every_simulation
+def test_profile_without_half_space__raises_ValueError(
+        tmp_path: Path,
+        run_simulation: Callable[
+            [Vs_Profile, Ground_Motion, Path], Simulation_Results
+        ],
+) -> None:
+    # Most simulations used to fail with an unclear error, and the linear
+    # simulation of the surface motion used the last layer as the half space
+    accel_data = np.genfromtxt(f_dir / 'sample_accel.txt')[::50]
+    input_motion = Ground_Motion(accel_data, unit='gal')
+    soil_layers = np.genfromtxt(f_dir / 'profile_FKSH14.txt')[:-1]
+
+    with pytest.raises(ValueError, match=r'no half space.*add_halfspace=True'):
+        run_simulation(Vs_Profile(soil_layers), input_motion, tmp_path)
+
+    # What the error message suggests works
+    soil_profile = Vs_Profile(soil_layers, add_halfspace=True)
+    sim_result = run_simulation(soil_profile, input_motion, tmp_path)
+    assert np.all(np.isfinite(sim_result.accel_on_surface.accel))
+    assert np.sum(
+        sim_result.rediscretized_profile.vs_profile[:, 0]
+    ) == pytest.approx(np.sum(soil_layers[:, 0]))
+
+
+@pytest.mark.parametrize('boundary', ['elastic', 'rigid'])
+@pytest.mark.parametrize(
+    'vs_profile',
+    [
+        pytest.param([[10.0, 200.0]], id='one_layer'),
+        pytest.param([[10.0, 200.0], [5.0, 760.0]], id='two_layers'),
+        pytest.param(
+            [[10, 200, 0.02, 1800, 1], [5, 760, 0.01, 2200, 0]],
+            id='last_layer_with_material_number_0',
+        ),
+    ],
+)
+def test_init__profile_without_half_space(
+        vs_profile: list[list[float]],
+        boundary: str,
+) -> None:
+    input_motion = Ground_Motion(str(f_dir / 'sample_accel.txt'), unit='gal')
+    soil_profile = Vs_Profile(np.array(vs_profile))
+    with pytest.raises(ValueError, match='no half space'):
+        Linear_Simulation(soil_profile, input_motion, boundary=boundary)

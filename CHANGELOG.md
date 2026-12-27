@@ -1,5 +1,29 @@
 # Change Log
 
+## [Unreleased]
+
+- Changed
+  - `Linear_Simulation()`, `Equiv_Linear_Simulation()`, and
+    `Nonlinear_Simulation()` now raise a `ValueError` when the Vs profile has
+    no half space, i.e., when the thickness of its last row is not 0. If all
+    the rows are soil layers, create the profile with
+    `Vs_Profile(..., add_halfspace=True)`. If the last row is meant to be the
+    half space, set its thickness to 0. Before, `run()` failed with unclear
+    errors for such a profile. The only exception was
+    `Linear_Simulation.run(every_layer=False)`, which used the last soil layer
+    as the half space and ignored its thickness, without a warning. Code that
+    did this needs to change, and its results may change too (#166)
+- Fixed
+  - The calibration functions no longer leave out the last soil layer of a Vs
+    profile that has several soil layers and no half space. This affects
+    `HH_Calibration.fit()`, `hh_param_from_profile()`,
+    `hh_param_from_curves()`, `Damping_Calibration.get_damping_curves()`,
+    `get_HH_x_param()`, and `get_H4_x_param()`: they now leave out the last row
+    only if its thickness is 0, the same as `Vs_Profile.n_layer`. The results
+    for the other layers do not change. `HH_Calibration` can now also calibrate
+    such a profile with `Tmax_profile`, which always raised a `ValueError`
+    before (#166)
+
 ## [0.8.0] - 2026-12-27
 
 - Changed
