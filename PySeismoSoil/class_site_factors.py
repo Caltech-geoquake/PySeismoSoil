@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal
 
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.interpolate import griddata
+from scipy.interpolate import RegularGridInterpolator
 
 from PySeismoSoil.class_frequency_spectrum import Frequency_Spectrum
 
@@ -66,13 +66,20 @@ MAX_PGA_G = 1.5
 # has 8 corners (the "reference grids"), and the query point has 3 coordinates.
 NUM_REFERENCE_GRIDS = 8
 NUM_INTERP_DIMENSIONS = 3
+NUM_COORDINATES_PER_AXIS = 2
 
 
 class Site_Factors:
     """
     Class implementation of site response factors.
 
-    The factors were proposed by Shi, Asimaki, and Graves (2019).
+    The factors were proposed by Shi, Asimaki, and Graves (2019). They are
+    available at the valid combinations of the values in ``Vs30_array``,
+    ``z1_array``, and ``PGA_array`` (the reference points). Between these
+    points, trilinear interpolation is used (linear in Vs30, z1, and PGA, not
+    in their logarithms). The amplification factors are ratios, so their
+    natural logarithms are interpolated. The phase shifts are interpolated
+    directly.
 
     Parameters
     ----------
@@ -374,7 +381,15 @@ class Site_Factors:
             points.append((Vs30_grid, z1_grid, PGA_grid))
             y_list.append(y)
 
-        y_interp = Site_Factors._interpolate(points, y_list, (Vs30, z1, PGA))
+        if amplif_or_phase == 'amplif':  # ratios (always > 0)
+            ln_y_list = [np.log(y) for y in y_list]
+            y_interp = np.exp(
+                Site_Factors._interpolate(points, ln_y_list, (Vs30, z1, PGA))
+            )
+        else:
+            y_interp = Site_Factors._interpolate(
+                points, y_list, (Vs30, z1, PGA)
+            )
 
         if Fourier:
             index_trunc = 139  # truncate at frequency = 20 Hz
@@ -562,17 +577,19 @@ class Site_Factors:
             ref_points: list[tuple[float, float, float]],
             values: list[list[float]],
             interp_points: tuple[float, float, float],
-            method: Literal['linear', 'nearest', 'cubic'] = 'linear',
     ) -> np.ndarray:
         """
-        High-dimensional interpolation.
+        Trilinear interpolation within a cuboid.
+
+        The result does not depend on the order of the reference points.
 
         Parameters
         ----------
         ref_points : list[tuple[float, float, float]]
             Coordinates of reference points at which the values are given by
             ``values``. Each element of ``ref_points`` is the coordinate of a
-            point as a tuple.
+            point as a tuple. They must be the 8 corners of a cuboid whose
+            edges are parallel to the axes, in any order.
         values : list[list[float]]
             Values of interest corresponding to each reference point. There can
             be different versions of values at the reference points (for
@@ -593,15 +610,17 @@ class Site_Factors:
         interp_points : tuple[float, float, float]
             Point at which you want to know the value. Only one point is
             allowed at a time.
-        method : Literal['linear', 'nearest', 'cubic'], default='linear'
-            Method of interpolation. See documentation of
-            ``scipy.interpolate.griddata``.
 
         Returns
         -------
         interp_result : np.ndarray
             The interpolation result having the same length as the number of
             "versions" in ``values``.
+
+        Raises
+        ------
+        ValueError
+            When ``ref_points`` are not the 8 corners of a cuboid
         """
         assert isinstance(ref_points, list)
         assert isinstance(values, list)
@@ -610,20 +629,29 @@ class Site_Factors:
         assert len(ref_points) == len(values)
         assert len(interp_points) == NUM_INTERP_DIMENSIONS
 
-        values = np.array(values)
+        # The two coordinates of the cuboid along each axis, and the position
+        # of each reference point (0 or 1) along each axis
+        axes, positions = zip(
+            *(
+                np.unique(coordinates, return_inverse=True)
+                for coordinates in zip(*ref_points, strict=True)
+            ),
+            strict=True,
+        )
+        if (
+            any(len(axis) != NUM_COORDINATES_PER_AXIS for axis in axes)
+            or len(set(zip(*positions, strict=True))) != NUM_REFERENCE_GRIDS
+        ):
+            raise ValueError('`ref_points` must be the 8 corners of a cuboid.')
 
-        if isinstance(interp_points, list):
-            interp_points = tuple(interp_points)
+        values_ = np.array(values)
+        values_on_grid = np.empty((2, 2, 2, values_.shape[1]))
+        values_on_grid[positions] = values_
 
-        n = len(values[0])
-        interp_result = []
-        for i in range(n):
-            res = griddata(
-                ref_points, values[:, i], interp_points, method=method
-            )
-            interp_result.append(res.flatten()[0])
-
-        return np.array(interp_result)
+        interpolator = RegularGridInterpolator(
+            axes, values_on_grid, method='linear'
+        )
+        return interpolator(interp_points).reshape(-1)
 
     @staticmethod
     def _plot_interp(
