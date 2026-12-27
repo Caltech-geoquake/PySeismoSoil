@@ -23,7 +23,7 @@ Hierarchy of subroutines::
            |---  helper_mkz_model.fit_MKZ()
            |---  _optimization_kernel()
                       |
-                      |--- hlper_mkz_model.tau_MKZ()
+                      |--- helper_mkz_model.tau_MKZ()
                       |--- helper_generic.find_closest_index()
                       |--- __calc_area()
                                  |--- helper_hh_model.tau_FKZ()
@@ -55,7 +55,7 @@ MU_THRESHOLD_THREE_STD_ERR_BOOST = 0.02
 MU_THRESHOLD_TWO_STD_ERR_BOOST = 0.03
 MU_THRESHOLD_ONE_STD_ERR_BOOST = 0.04
 
-# Below this value of mu, the lower bound of gamma_t is relaxed
+# At or below this value of mu, the lower bound of gamma_t is relaxed
 MU_THRESHOLD_RELAXED_GAMMA_T_LB = 0.03
 
 # Layers with Vs at or below this value (m/s) are "softer soils", whose shear
@@ -1124,9 +1124,9 @@ def _optimization_kernel(
     x_ref : float
         The "reference strain" parameter (in MKZ) of the soil. Unit: 1.
     beta : float
-        A shape parameter of the FKZ model.
+        A shape parameter of the MKZ model.
     s : float
-        A shape parameter of the FKZ model.
+        A shape parameter of the MKZ model.
     Gmax : float
         Initial shear modulus. Unit: Pa.
     tau_f : float
@@ -1147,7 +1147,7 @@ def _optimization_kernel(
 
     Notes
     -----
-    Based on optHybFKZ.m
+    Based on optHybFKZ_2016_06_08.m
     """
     T_MKZ = mkz.tau_MKZ(x, gamma_ref=x_ref, beta=beta, s=s, Gmax=Gmax)
     # when mu is too small, there may be some numerical issues, therefore
@@ -1192,10 +1192,11 @@ def _optimization_kernel(
             range_d = np.linspace(0.67, 1.39, 1000)  # increase grid density
 
             # The last attempt always uses 0.005% as the lower bound of
-            # gamma_t, the same as the original Matlab code (optHybFKZ.m).
-            # This relaxes the bound if it was 0.01% above. If it was already
-            # 0.001%, then 0.005% is stricter, and only the denser grid can
-            # help to find a proper d value.
+            # gamma_t, the same as the original Matlab code
+            # (optHybFKZ_2016_06_08.m). This relaxes the bound only if it was
+            # 0.01% so far. If it was already 0.005%, it stays the same, and if
+            # it was 0.001%, then 0.005% is stricter. In these two cases, only
+            # the denser grid can help to find a proper d value.
             new_gamma_t_LB = 0.005
             area = __calc_area(
                 range_d,
@@ -1212,8 +1213,10 @@ def _optimization_kernel(
                     area, range_d, x, Gmax, mu, tau_f, T_MKZ
                 )
             else:
+                # No proper d value is found. Use the mean value of d, and set
+                # gamma_t itself (not its lower bound) to 0.001%.
                 d = 1.03
-                gamma_t = 1e-3 / 100.0  # further relax to 0.001%
+                gamma_t = 1e-3 / 100.0
 
     a = 100.0  # always use a fast transition
     return a, gamma_t, d
