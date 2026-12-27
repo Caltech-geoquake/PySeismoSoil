@@ -88,7 +88,7 @@ def test_find_neighbors() -> None:
         pytest.param([0, 1, 2, 3, 4, 5, 6, 7], id='original_order'),
         pytest.param([0, 1, 2, 3, 5, 6, 4, 7], id='another_order'),
         pytest.param([7, 6, 5, 4, 3, 2, 1, 0], id='reversed_order'),
-        pytest.param([3, 0, 6, 5, 1, 7, 2, 4], id='shuffled_order'),
+        pytest.param([3, 0, 6, 5, 1, 7, 4, 2], id='shuffled_order'),
     ],
 )
 @pytest.mark.parametrize(
@@ -119,7 +119,13 @@ def test_interpolate(
 
 @pytest.mark.parametrize(
     'factor',
-    ['Fourier_nl_hh', 'Fourier_eq_hh', 'response_spectrum', 'phase'],
+    [
+        'Fourier_nl_hh',
+        'Fourier_eq_hh',
+        'response_spectrum_nl_hh',
+        'response_spectrum_eq_hh',
+        'phase',
+    ],
 )
 def test_factors__trilinear_interpolation(factor: str) -> None:
     # Compare with a weighted average of the 8 reference curves: the geometric
@@ -137,16 +143,19 @@ def test_factors__trilinear_interpolation(factor: str) -> None:
     elif factor == 'Fourier_eq_hh':
         result = sf.get_amplification(method='eq_hh')
         query['method'] = 'eq_hh'
-    elif factor == 'response_spectrum':
+    elif factor == 'response_spectrum_nl_hh':
         result = sf.get_amplification(Fourier=False)
         query['Fourier'] = False
+    elif factor == 'response_spectrum_eq_hh':
+        result = sf.get_amplification(method='eq_hh', Fourier=False)
+        query.update({'method': 'eq_hh', 'Fourier': False})
     else:
         result = sf.get_phase_shift()
         query = {'amplif_or_phase': 'phase', 'data_dir': sf.dir_phase}
         query['method'] = 'eq_hh'
 
     actual = result.spectrum
-    if factor == 'response_spectrum':
+    if factor.startswith('response_spectrum'):
         actual = actual[::-1]  # the data files are in the order of the period
 
     expected = np.zeros_like(actual)

@@ -68,7 +68,7 @@
     these points, so that the result depended on how the points were split. For
     the amplification factors, which are ratios, the natural logarithms are now
     interpolated. This changes the amplification and phase factors between the
-    reference points. Among 64,960 points that cover the valid range evenly,
+    reference points. Among 64,960 points that cover all the cells of the grid,
     the largest change of the Fourier amplification factors (`nl_hh`) over all
     frequencies is up to 3.1% at half of the points, up to 7.8% at 90% of them,
     up to 16% at 99% of them, and 37% at the worst one. The changes are larger
