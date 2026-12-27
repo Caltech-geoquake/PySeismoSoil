@@ -66,11 +66,11 @@
     interpolation between the 8 reference points around the given Vs30, z1, and
     PGA. Before, it interpolated within one tetrahedron of a triangulation of
     these points, so that the result depended on how the points were split.
-    This changes all the factors, except at the reference points. The Fourier
-    amplification factors (`nl_hh`) change by up to 2.5% at half of the points,
-    and by up to 7% at 90% of the points, but by more than 17% at 0.6% of the
-    points, and by 49% in the worst case that was found (at 0.1 Hz) (#105,
-    #100)
+    This changes the amplification and phase factors between the reference
+    points. The Fourier amplification factors (`nl_hh`) change by up to 2.5% at
+    half of the points, and by up to 7% at 90% of the points, but by more than
+    17% at 0.6% of the points, and by 49% at the worst point that was found (at
+    0.1 Hz) (#105, #100)
   - `Ground_Motion.compare()` and `helper_site_response.compare_two_accel()`
     now interpolate the two records onto a time array that starts at the
     earlier start time of the two records, instead of at the time step. The
