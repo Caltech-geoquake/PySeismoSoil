@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal
 
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.interpolate import griddata
+from scipy.interpolate import RegularGridInterpolator
 
 from PySeismoSoil.class_frequency_spectrum import Frequency_Spectrum
 
@@ -66,20 +66,31 @@ MAX_PGA_G = 1.5
 # has 8 corners (the "reference grids"), and the query point has 3 coordinates.
 NUM_REFERENCE_GRIDS = 8
 NUM_INTERP_DIMENSIONS = 3
+NUM_COORDINATES_PER_AXIS = 2
 
 
 class Site_Factors:
     """
     Class implementation of site response factors.
 
-    The factors were proposed by Shi, Asimaki, and Graves (2019).
+    The factors were proposed by Shi, Asimaki, and Graves (2019). They are
+    available at the valid combinations of the values in ``Vs30_array``,
+    ``z1_array``, and ``PGA_array`` (the reference points). Between these
+    points, trilinear interpolation is used (linear in Vs30, z1, and PGA, not
+    in their logarithms). The amplification factors are ratios, so their
+    natural logarithms are interpolated. The phase shifts are interpolated
+    directly.
 
     Parameters
     ----------
     Vs30_in_meter_per_sec : float
         Vs30 values in SI unit.
     z1_in_m : float
-        z1 (basin depth) in meters.
+        z1 (basin depth) in meters. The largest valid value depends on Vs30: it
+        is 900 m for Vs30 up to 450 m/s, 600 m up to 550 m/s, 450 m up to 600
+        m/s, 300 m up to 650 m/s, 150 m up to 750 m/s, 75 m up to 800 m/s, 36 m
+        up to 850 m/s, and 16 m up to 950 m/s (Table 4.2 of Shi, 2019, PhD
+        thesis, Caltech).
     PGA_in_g : float
         PGA in g.
     lenient : bool, default=False
@@ -374,7 +385,15 @@ class Site_Factors:
             points.append((Vs30_grid, z1_grid, PGA_grid))
             y_list.append(y)
 
-        y_interp = Site_Factors._interpolate(points, y_list, (Vs30, z1, PGA))
+        if amplif_or_phase == 'amplif':  # ratios (always > 0)
+            ln_y_list = [np.log(y) for y in y_list]
+            y_interp = np.exp(
+                Site_Factors._interpolate(points, ln_y_list, (Vs30, z1, PGA))
+            )
+        else:
+            y_interp = Site_Factors._interpolate(
+                points, y_list, (Vs30, z1, PGA)
+            )
 
         if Fourier:
             index_trunc = 139  # truncate at frequency = 20 Hz
@@ -562,17 +581,19 @@ class Site_Factors:
             ref_points: list[tuple[float, float, float]],
             values: list[list[float]],
             interp_points: tuple[float, float, float],
-            method: Literal['linear', 'nearest', 'cubic'] = 'linear',
     ) -> np.ndarray:
         """
-        High-dimensional interpolation.
+        Trilinear interpolation within a cuboid.
+
+        The result does not depend on the order of the reference points.
 
         Parameters
         ----------
         ref_points : list[tuple[float, float, float]]
             Coordinates of reference points at which the values are given by
             ``values``. Each element of ``ref_points`` is the coordinate of a
-            point as a tuple.
+            point as a tuple. They must be the 8 corners of a cuboid whose
+            edges are parallel to the axes, in any order.
         values : list[list[float]]
             Values of interest corresponding to each reference point. There can
             be different versions of values at the reference points (for
@@ -593,15 +614,17 @@ class Site_Factors:
         interp_points : tuple[float, float, float]
             Point at which you want to know the value. Only one point is
             allowed at a time.
-        method : Literal['linear', 'nearest', 'cubic'], default='linear'
-            Method of interpolation. See documentation of
-            ``scipy.interpolate.griddata``.
 
         Returns
         -------
         interp_result : np.ndarray
             The interpolation result having the same length as the number of
             "versions" in ``values``.
+
+        Raises
+        ------
+        ValueError
+            When ``ref_points`` are not the 8 corners of a cuboid
         """
         assert isinstance(ref_points, list)
         assert isinstance(values, list)
@@ -610,20 +633,29 @@ class Site_Factors:
         assert len(ref_points) == len(values)
         assert len(interp_points) == NUM_INTERP_DIMENSIONS
 
-        values = np.array(values)
+        # The two coordinates of the cuboid along each axis, and the position
+        # of each reference point (0 or 1) along each axis
+        axes, positions = zip(
+            *(
+                np.unique(coordinates, return_inverse=True)
+                for coordinates in zip(*ref_points, strict=True)
+            ),
+            strict=True,
+        )
+        if (
+            any(len(axis) != NUM_COORDINATES_PER_AXIS for axis in axes)
+            or len(set(zip(*positions, strict=True))) != NUM_REFERENCE_GRIDS
+        ):
+            raise ValueError('`ref_points` must be the 8 corners of a cuboid.')
 
-        if isinstance(interp_points, list):
-            interp_points = tuple(interp_points)
+        values_ = np.array(values)
+        values_on_grid = np.empty((2, 2, 2, values_.shape[1]))
+        values_on_grid[positions] = values_
 
-        n = len(values[0])
-        interp_result = []
-        for i in range(n):
-            res = griddata(
-                ref_points, values[:, i], interp_points, method=method
-            )
-            interp_result.append(res.flatten()[0])
-
-        return np.array(interp_result)
+        interpolator = RegularGridInterpolator(
+            axes, values_on_grid, method='linear'
+        )
+        return interpolator(interp_points).reshape(-1)
 
     @staticmethod
     def _plot_interp(
@@ -784,12 +816,13 @@ class Site_Factors:
         if PGA_in_g < MIN_PGA_G or PGA_in_g > MAX_PGA_G:
             status.append('PGA out of range')
 
-        # A stiff site (large Vs30) cannot have a deep basin (large z1). The
-        # thresholds are deliberately written out as numbers, so that they are
-        # easy to read and to check.
+        # A stiff site (large Vs30) cannot have a deep basin (large z1). These
+        # thresholds follow the Vs30-z1 combinations for which there are
+        # pre-computed factors (Table 4.2 of Shi, 2019, PhD thesis, Caltech).
+        # They are deliberately written out as numbers, so that they are easy
+        # to read and to check.
         if (
-            (Vs30_in_mps > 400 and z1_in_m > 750)  # noqa: PLR0916, PLR2004
-            or (Vs30_in_mps > 450 and z1_in_m > 600)  # noqa: PLR2004
+            (Vs30_in_mps > 450 and z1_in_m > 600)  # noqa: PLR0916, PLR2004
             or (Vs30_in_mps > 550 and z1_in_m > 450)  # noqa: PLR2004
             or (Vs30_in_mps > 600 and z1_in_m > 300)  # noqa: PLR2004
             or (Vs30_in_mps > 650 and z1_in_m > 150)  # noqa: PLR2004

@@ -62,6 +62,17 @@
     motion, taper it before creating the `Site_Effect_Adjustment`, e.g.,
     `Ground_Motion(helper_signal_processing.taper_Tukey(gm.accel), unit='m')`
     (#90)
+  - `Site_Factors` (and so `Site_Effect_Adjustment`) now uses trilinear
+    interpolation between the 8 reference points around the given Vs30, z1, and
+    PGA. Before, it interpolated within one tetrahedron of a triangulation of
+    these points, so that the result depended on how the points were split. For
+    the amplification factors, which are ratios, the natural logarithms are now
+    interpolated. This changes the amplification and phase factors between the
+    reference points. Among 64,960 points that cover all the cells of the grid,
+    the largest change of the Fourier amplification factors (`nl_hh`) over all
+    frequencies is up to 3.1% at half of the points, up to 7.8% at 90% of them,
+    up to 16% at 99% of them, and 37% at the worst one. The changes are larger
+    with `method='eq_hh'`, especially above 10 Hz (#105, #100)
   - `Ground_Motion.compare()` and `helper_site_response.compare_two_accel()`
     now interpolate the two records onto a time array that starts at the
     earlier start time of the two records, instead of at the time step. The
@@ -111,6 +122,22 @@
     the Arias intensity with one shared function,
     `helper_signal_processing.cumulative_Arias_intensity()`, which uses
     `np.cumsum()` instead of a Python loop. The results are identical (#46)
+  - The cross-correlation score d10 (`helper_gof_scores.d_10()`, and
+    `GOF_Scores.calc_scores(score_cross_correlation=True)`) is now
+    `10 * (1 - max(r, 0))`, where `r` is the normalized cross-correlation: 0 is
+    a perfect match, like in the other scores, and 10 is no (or a negative)
+    correlation. It was `1 / (10 * |r|)`, which was higher for a worse match,
+    and which did not see a difference in sign. It now also uses `fmin` and
+    `fmax`, which it ignored before: frequencies outside this band are filtered
+    out of both records first (and the figure shows the filtered records).
+    `d_10()` now raises a `ValueError` when the time steps of the two records
+    differ by more than 0.1%, when `fmin` is not lower than the Nyquist
+    frequency, and when `fmax` is too low for the length of the records (#43)
+  - The average score that `GOF_Scores` prints is now the average of d1 to d9.
+    It no longer includes the cross-correlation score d10, which is very
+    sensitive to small misalignments, and which is never negative, so that a
+    worse d10 could make a negative average look better. d10 is printed below
+    the average instead (#43)
   - Tests that were too weak to catch errors are now stricter: the MKZ fitting
     test checks R^2 (it checked r), the damping curves of two actual sets of
     parameters (HH and H4) are compared with regression benchmarks, and the
@@ -353,6 +380,11 @@
     or PGA, so that `get_amplification()` failed later with an unrelated error.
     They now raise a `ValueError` that names the NaN input, also with
     `lenient=True` (#93)
+  - `Site_Factors()` and `Site_Effect_Adjustment()` rejecting z1 between 750 m
+    and 900 m for Vs30 between 400 m/s and 450 m/s, although there are site
+    factors for this range. The limit was a leftover from an older version of
+    the data. With `lenient=True`, z1 above 900 m is now also accepted for
+    these Vs30 values, and treated as 900 m (#104)
   - `calc_GGmax_from_stress_strain()` and `calc_damping_from_stress_strain()`
     returning a wrong curve when the strain or the stress array has only one
     value and the other one has more. They now raise a `ValueError` when the

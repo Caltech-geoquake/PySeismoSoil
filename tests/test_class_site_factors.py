@@ -1,8 +1,8 @@
 import itertools
+from pathlib import Path
 
 import numpy as np
 import pytest
-from scipy.interpolate import RegularGridInterpolator
 
 from PySeismoSoil.class_frequency_spectrum import Frequency_Spectrum as FS
 from PySeismoSoil.class_site_factors import Site_Factors as SF
@@ -18,7 +18,10 @@ def test_range_check() -> None:
     assert SF._range_check(300, 900, 0.5) == []
     assert SF._range_check(400, 900, 0.5) == []
     assert SF._range_check(450, 750, 0.5) == []
-    assert SF._range_check(450, 751, 0.5) == ['Invalid Vs30-z1 combination']
+    assert SF._range_check(450, 900, 0.5) == []
+    assert SF._range_check(450, 600, 0.5) == []
+    assert SF._range_check(451, 600, 0.5) == []
+    assert SF._range_check(451, 601, 0.5) == ['Invalid Vs30-z1 combination']
     assert SF._range_check(451, 750, 0.5) == ['Invalid Vs30-z1 combination']
     assert SF._range_check(550, 600, 0.5) == []
     assert SF._range_check(551, 600, 0.5) == ['Invalid Vs30-z1 combination']
@@ -38,6 +41,62 @@ def test_range_check() -> None:
     assert SF._range_check(850, 36, 0.5) == []
     assert SF._range_check(851, 36, 0.5) == ['Invalid Vs30-z1 combination']
     assert SF._range_check(850, 37, 0.5) == ['Invalid Vs30-z1 combination']
+
+
+def _has_data(Vs30: int, z1: int) -> bool:
+    dir_amplif = Path(SF(300, 100, 0.5).dir_amplif)
+    return (dir_amplif / f'{Vs30}_{z1:03d}_freq.csv').exists()
+
+
+def test_range_check__reference_points_with_data() -> None:
+    # The range check must accept exactly the reference points that have data
+    for Vs30, z1 in itertools.product(SF.Vs30_array, SF.z1_array):
+        assert (SF._range_check(Vs30, z1, 0.5) == []) == _has_data(Vs30, z1)
+
+
+def test_range_check__between_reference_points() -> None:
+    # A point between reference points is valid if all 4 (Vs30, z1) reference
+    # points around it have data, because all of them are used
+    for Vs30_pair, z1_pair in itertools.product(
+        itertools.pairwise(SF.Vs30_array), itertools.pairwise(SF.z1_array)
+    ):
+        is_valid = all(
+            itertools.starmap(_has_data, itertools.product(Vs30_pair, z1_pair))
+        )
+        for Vs30, z1 in itertools.product(
+            (Vs30_pair[0] + 0.5, Vs30_pair[1] - 0.5),
+            (z1_pair[0] + 0.5, z1_pair[1] - 0.5),
+        ):
+            assert (SF._range_check(Vs30, z1, 0.5) == []) == is_valid
+
+
+@pytest.mark.parametrize(
+    ('Vs30', 'z1'), [(450, 900), (430, 800), (401, 751), (450, 751)]
+)
+def test_deep_basin_with_Vs30_between_400_and_450(
+        Vs30: float, z1: float
+) -> None:
+    # The results must be within the values of the 8 reference points
+    sf = SF(Vs30, z1, 0.25)
+    for data, data_dir, method, result in [
+        ('amplif', sf.dir_amplif, 'nl_hh', sf.get_amplification()),
+        ('phase', sf.dir_phase, 'eq_hh', sf.get_phase_shift()),
+    ]:
+        factors = result.spectrum
+        references = [
+            SF._query(data, *point, method=method, data_dir=data_dir)[1]
+            for point in itertools.product((400, 450), (600, 900), (0.2, 0.3))
+        ]
+        references = np.array(references)[:, : len(factors)]
+        assert np.all(factors >= references.min(axis=0) - 1e-9)
+        assert np.all(factors <= references.max(axis=0) + 1e-9)
+
+
+def test_deep_basin_with_Vs30_450__same_as_data_file() -> None:
+    sf = SF(450, 900, 0.3)
+    factors = sf.get_amplification().spectrum
+    _, expected = SF._query('amplif', 450, 900, 0.3, data_dir=sf.dir_amplif)
+    assert np.allclose(factors, expected[: len(factors)], rtol=1e-9, atol=0.0)
 
 
 def test_search_sorted() -> None:
@@ -82,27 +141,120 @@ def test_find_neighbors() -> None:
     assert locations[2] == (0, 1)
 
 
-def test_interpolate() -> None:
-    def f(x: float, y: float, z: float) -> float:
-        return x + y + z
-
+@pytest.mark.parametrize(
+    'order',
+    [
+        pytest.param([0, 1, 2, 3, 4, 5, 6, 7], id='original_order'),
+        pytest.param([0, 1, 2, 3, 5, 6, 4, 7], id='another_order'),
+        pytest.param([7, 6, 5, 4, 3, 2, 1, 0], id='reversed_order'),
+        pytest.param([3, 0, 6, 5, 1, 7, 4, 2], id='shuffled_order'),
+    ],
+)
+@pytest.mark.parametrize(
+    ('point', 'expected_product'),
+    [
+        pytest.param((1.5, 15, 150), 3375, id='center'),
+        pytest.param((1.2, 13, 190), 1.2 * 13 * 190, id='inside'),
+        pytest.param((1.2, 20, 200), 1.2 * 20 * 200, id='on_an_edge'),
+        pytest.param((2, 10, 200), 4000, id='at_a_corner'),
+    ],
+)
+def test_interpolate(
+        order: list[int],
+        point: tuple[float, float, float],
+        expected_product: float,
+) -> None:
     x = [1, 2]
     y = [10, 20]
     z = [100, 200]
 
-    vertices = list(itertools.product(x, y, z))
-    point = (1.5, 15, 150)  # point at which you want to know the value
-
-    data = f(*np.meshgrid(x, y, z, indexing='ij', sparse=False))
-    my_interpolating_function = RegularGridInterpolator((x, y, z), data)
-
-    benchmark = my_interpolating_function(point)
-
-    values_at_vertices = [[f(*vertex)] for vertex in vertices]
-
+    # Trilinear interpolation is exact for `x * y * z` (unlike interpolation
+    # in tetrahedra, which is only exact for functions such as `x + y + z`)
+    vertices = [list(itertools.product(x, y, z))[i] for i in order]
+    values_at_vertices = [[a * b * c, a + b + c] for a, b, c in vertices]
     answer = SF._interpolate(vertices, values_at_vertices, point)
+    assert np.allclose(answer, [expected_product, sum(point)])
 
-    assert answer == benchmark
+
+@pytest.mark.parametrize(
+    'factor',
+    [
+        'Fourier_nl_hh',
+        'Fourier_eq_hh',
+        'response_spectrum_nl_hh',
+        'response_spectrum_eq_hh',
+        'phase',
+    ],
+)
+def test_factors__trilinear_interpolation(factor: str) -> None:
+    # Compare with a weighted average of the 8 reference curves: the geometric
+    # mean for the amplification factors, the arithmetic mean for the phase
+    Vs30, z1, PGA = 265, 128, 0.25
+    weights = [
+        {250: 0.7, 300: 0.3},
+        {75: 22 / 75, 150: 53 / 75},
+        {0.2: 0.5, 0.3: 0.5},
+    ]
+    sf = SF(Vs30, z1, PGA)
+    query = {'amplif_or_phase': 'amplif', 'data_dir': sf.dir_amplif}
+    if factor == 'Fourier_nl_hh':
+        result = sf.get_amplification()
+    elif factor == 'Fourier_eq_hh':
+        result = sf.get_amplification(method='eq_hh')
+        query['method'] = 'eq_hh'
+    elif factor == 'response_spectrum_nl_hh':
+        result = sf.get_amplification(Fourier=False)
+        query['Fourier'] = False
+    elif factor == 'response_spectrum_eq_hh':
+        result = sf.get_amplification(method='eq_hh', Fourier=False)
+        query.update({'method': 'eq_hh', 'Fourier': False})
+    else:
+        result = sf.get_phase_shift()
+        query = {'amplif_or_phase': 'phase', 'data_dir': sf.dir_phase}
+        query['method'] = 'eq_hh'
+
+    actual = result.spectrum
+    if factor.startswith('response_spectrum'):
+        actual = actual[::-1]  # the data files are in the order of the period
+
+    expected = np.zeros_like(actual)
+    for Vs30_, z1_, PGA_ in itertools.product(*weights):
+        weight = weights[0][Vs30_] * weights[1][z1_] * weights[2][PGA_]
+        _, curve = SF._query(Vs30=Vs30_, z1=z1_, PGA=PGA_, **query)
+        curve = curve[: len(expected)]
+        expected += weight * (curve if factor == 'phase' else np.log(curve))
+
+    if factor != 'phase':
+        expected = np.exp(expected)
+
+    assert np.allclose(actual, expected, rtol=1e-10, atol=1e-12)
+
+
+@pytest.mark.parametrize('spectrum', ['fs', 'rs'])
+@pytest.mark.parametrize('method', ['nl_hh', 'eq_hh'])
+def test_amplification_data__positive(spectrum: str, method: str) -> None:
+    # Because the logarithms of the amplification factors are interpolated
+    dir_amplif = Path(SF(300, 100, 0.3).dir_amplif)
+    files = list(dir_amplif.glob(f'*_af_{spectrum}_{method}_avg.csv'))
+    assert len(files) == 128
+    for file in files:
+        assert np.all(np.loadtxt(file, delimiter=',') > 0)
+
+
+@pytest.mark.parametrize(
+    ('index', 'point'),
+    [
+        pytest.param(7, (1, 10, 100), id='duplicate_corner'),
+        pytest.param(7, (3, 20, 200), id='not_a_corner'),
+    ],
+)
+def test_interpolate__not_a_cuboid(
+        index: int, point: tuple[float, float, float]
+) -> None:
+    vertices = list(itertools.product([1, 2], [10, 20], [100, 200]))
+    vertices[index] = point
+    with pytest.raises(ValueError, match='must be the 8 corners of a cuboid'):
+        SF._interpolate(vertices, [[1.0]] * 8, (1.5, 15, 150))
 
 
 def test_site_factors__assert_data_type() -> None:
@@ -162,6 +314,7 @@ def test_site_factors__not_lenient(
         pytest.param((980, 10, 0.3), (950, 10, 0.3), id='Vs30_case_2'),
         pytest.param((275, 5, 0.3), (275, 8, 0.3), id='z1_case_1'),
         pytest.param((275, 980, 0.3), (275, 900, 0.3), id='z1_case_2'),
+        pytest.param((430, 980, 0.3), (430, 900, 0.3), id='z1_case_3'),
         pytest.param((300, 120, 0.008), (300, 120, 0.01), id='PGA_case_1'),
         pytest.param((300, 120, 1.75), (300, 120, 1.5), id='PGA_case_2'),
     ],

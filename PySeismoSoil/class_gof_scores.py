@@ -63,8 +63,10 @@ class GOF_Scores:
         """
         Define a string representation of calculated scores.
 
-        Scores that have not been calculated (NaN) are left out. If no score
-        has been calculated, the average score is NaN.
+        Scores that have not been calculated (NaN) are left out. The average
+        score is the average of S1 to S9. The cross-correlation score (S10) is
+        not included in it, and is shown separately. If none of S1 to S9 has
+        been calculated, the average score is NaN.
         """
         sn = [
             'Normalized Arias Intensity (S1)',
@@ -84,7 +86,7 @@ class GOF_Scores:
 
         text = '\nGoodness of Fit Scores\n'
         text += '---------------------------------------\n'
-        for ix, sc in enumerate(self.scores):
+        for ix, sc in enumerate(self.scores[:9]):
             if not np.isnan(sc):
                 text += f'{sn[ix]:>31}: {sc: .3f}\n'
                 total += sc
@@ -93,6 +95,9 @@ class GOF_Scores:
         text += '---------------------------------------\n'
         average = total / count if count > 0 else np.nan
         text += f'Average Score: {average:.3f}\n'
+
+        if not np.isnan(self.scores[9]):
+            text += f'{sn[9]:>31}: {self.scores[9]: .3f} (not in average)\n'
 
         return text
 
@@ -153,7 +158,9 @@ class GOF_Scores:
         score_cross_correlation : bool, default=False
             Whether or not to compute the cross-correlation score. Only
             recommended if the measurement and simulation time series being
-            compared are identical in start time.
+            compared are identical in start time. This score is very sensitive
+            to small misalignments between the two time series, so it is not
+            included in the average score.
         baseline : bool, default=True
             Whether or not to perform baseline correction of the time series.
         verbose : bool, default=False
@@ -172,10 +179,16 @@ class GOF_Scores:
             If the score hasn't been calculated, it will be omitted from the
             returned array.
 
+            0 is a perfect match for all the scores. d1 to d9 range from -10 to
+            10, where negative values mean that the simulation under-predicts
+            the measurement. d10 ranges from 0 to 10.
+
         Raises
         ------
         ValueError
-            If fmax is larger than fmin.
+            If fmin is not smaller than fmax, or if the cross-correlation score
+            is computed and the time steps of the measurement and the
+            simulation differ by more than 0.1%.
         """
         t = self.measurement[:, 0]
         n = self.measurement.shape[0]
@@ -284,11 +297,12 @@ class GOF_Scores:
 
                 ind += 2
 
-            if score_cross_correlation:
-                print(f'{sn[9]:>31}: {self.scores[9]: .3f}')
-
             print('---------------------------------------')
-            print(f'Average Score: {np.mean(scores):.3f}')
+            average = np.mean(scores[:ind]) if ind > 0 else np.nan  # S1 to S9
+            print(f'Average Score: {average:.3f}')
+
+            if score_cross_correlation:
+                print(f'{sn[9]:>31}: {self.scores[9]: .3f} (not in average)')
 
         return scores
 
