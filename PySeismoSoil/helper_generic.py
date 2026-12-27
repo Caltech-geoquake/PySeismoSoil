@@ -599,6 +599,34 @@ def _check_damping_density_and_material_number(data: np.ndarray) -> None:
         )
 
 
+def check_half_space(vs_profile: np.ndarray) -> None:
+    """
+    Check that a Vs profile has a half space, i.e., that the thickness of its
+    last row is 0. If not, raise an exception.
+
+    Parameters
+    ----------
+    vs_profile : np.ndarray
+        Vs profile, in the format that ``check_Vs_profile_format()`` accepts.
+
+    Raises
+    ------
+    ValueError
+        When the thickness of the last row is not 0
+    """
+    thickness_of_last_row = vs_profile[-1, 0]
+    if thickness_of_last_row != 0:
+        raise ValueError(
+            'The Vs profile has no half space, which the simulation needs: the'
+            f' thickness of its last row is {thickness_of_last_row:g} m, not'
+            ' 0. If all its rows are soil layers, add a row for the rock below'
+            ' them, with zero thickness, or use'
+            ' `Vs_Profile(..., add_halfspace=True)`, which gives the half'
+            ' space the properties of the last layer. If the last row is meant'
+            ' to be the half space, set its thickness to 0.'
+        )
+
+
 def extract_soil_layers(vs_profile: np.ndarray) -> np.ndarray:
     """
     Get the rows of a Vs profile that are soil layers.

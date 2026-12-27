@@ -90,8 +90,9 @@ def linear(
     Parameters
     ----------
     vs_profile : np.ndarray
-        Shear-wave velocity profile, as a 2D numpy array. It should have the
-        following columns:
+        Shear-wave velocity profile, as a 2D numpy array. The last row must be
+        the half space, i.e., have zero thickness. It should have the following
+        columns:
 
          +---------------+----------+---------+------------------+--------------+
          | Thickness [m] | Vs [m/s] | Damping | Density [kg/m^3] | Material No. |
@@ -139,6 +140,7 @@ def linear(
           process, of each layer. Shape: ``(n_layer - 1, )``.
     """  # noqa: E501
     hlp.check_Vs_profile_format(vs_profile)
+    hlp.check_half_space(vs_profile)
     hlp.assert_2D_numpy_array(input_motion, name='`input_motion`')
 
     # -------- Part 1: Data preparation -- soil profile and input motion -----
@@ -237,8 +239,9 @@ def equiv_linear(
     Parameters
     ----------
     vs_profile : np.ndarray
-        Shear-wave velocity profile, as a 2D numpy array. It should have the
-        following columns:
+        Shear-wave velocity profile, as a 2D numpy array. The last row must be
+        the half space, i.e., have zero thickness. It should have the following
+        columns:
 
          +---------------+----------+---------+------------------+--------------+
          | Thickness [m] | Vs [m/s] | Damping | Density [kg/m^3] | Material No. |
@@ -309,6 +312,7 @@ def equiv_linear(
     Based on the MATLAB function written by Wei Li and Jian Shi.
     """  # noqa: E501
     hlp.check_Vs_profile_format(vs_profile)
+    hlp.check_half_space(vs_profile)
     hlp.assert_2D_numpy_array(input_motion, name='`input_motion`')
     hlp.assert_2D_numpy_array(curve_matrix, name='`curve_matrix`')
 

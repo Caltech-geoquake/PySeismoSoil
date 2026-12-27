@@ -342,6 +342,30 @@ def test_hh_param_from_curves__soil_layer_with_material_number_0(
         hhc.hh_param_from_curves(np.array(vs_profile), curves, verbose=False)
 
 
+@pytest.mark.parametrize(
+    'vs_profile',
+    [
+        pytest.param([[10.0, 200.0], [5.0, 300.0]], id='without_half_space'),
+        pytest.param(
+            [[10.0, 200.0], [5.0, 300.0], [0.0, 760.0]], id='with_half_space'
+        ),
+        pytest.param(
+            [[10.0, 200.0, 0.02, 1800.0, 2.0], [0.0, 760.0, 0.01, 2200.0, 0]],
+            id='large_material_number',
+        ),
+    ],
+)
+def test_hh_param_from_curves__not_enough_curves(
+        vs_profile: list[list[float]],
+) -> None:
+    curves = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
+    curves_of_one_layer = curves[:, :4]
+    with pytest.raises(ValueError, match=r'`curves` has 1 set.* need 2'):
+        hhc.hh_param_from_curves(
+            np.array(vs_profile), curves_of_one_layer, verbose=False
+        )
+
+
 def test_hh_param__only_a_half_space() -> None:
     curves = np.genfromtxt(f_dir / 'curve_FKSH14.txt')
     half_space = np.array([[0.0, 760.0]])

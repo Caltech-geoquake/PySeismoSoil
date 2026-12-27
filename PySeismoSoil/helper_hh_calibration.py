@@ -263,7 +263,8 @@ def hh_param_from_curves(
     ------
     ValueError
         When ``vs_profile`` is only a half space, the material number of a soil
-        layer is 0, or ``HH_G_file_dir`` is ``None``
+        layer is 0, ``curves`` does not have the curves of every soil layer, or
+        ``HH_G_file_dir`` is ``None``
     """  # noqa: E501
     phi = 30.0
 
@@ -287,6 +288,14 @@ def hh_param_from_curves(
     else:  # only 2 columns
         mat = np.arange(1, n_layer + 1)
         rho = _calc_rho(h, Vs)
+
+    n_sets_of_curves = curves.shape[1] // 4  # 4 columns for each layer
+    if np.max(mat) > n_sets_of_curves:
+        raise ValueError(
+            f'`curves` has {n_sets_of_curves} set(s) of curves, but the soil '
+            f'layers in `vs_profile` need {int(np.max(mat))}. (The last row '
+            'is a soil layer too, unless its thickness is 0.)'
+        )
 
     if Tmax is not None:
         hlp.assert_array_length(Tmax, n_layer)

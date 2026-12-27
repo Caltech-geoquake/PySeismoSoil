@@ -382,16 +382,34 @@ def test_profile_without_half_space__raises_ValueError(
     input_motion = Ground_Motion(accel_data, unit='gal')
     soil_layers = np.genfromtxt(f_dir / 'profile_FKSH14.txt')[:-1]
 
-    with pytest.raises(ValueError, match=r'no half space.*add_halfspace=True'):
+    message = (
+        r'no half space.* add a row .* zero thickness.*add_halfspace=True'
+        r'.*set its thickness to 0'
+    )
+    with pytest.raises(ValueError, match=message):
         run_simulation(Vs_Profile(soil_layers), input_motion, tmp_path)
 
     # What the error message suggests works
-    soil_profile = Vs_Profile(soil_layers, add_halfspace=True)
-    sim_result = run_simulation(soil_profile, input_motion, tmp_path)
-    assert np.all(np.isfinite(sim_result.accel_on_surface.accel))
-    assert np.sum(
-        sim_result.rediscretized_profile.vs_profile[:, 0]
-    ) == pytest.approx(np.sum(soil_layers[:, 0]))
+    last_row_as_half_space = soil_layers.copy()
+    last_row_as_half_space[-1, 0] = 0
+    for i, (soil_profile, total_thickness) in enumerate([
+        (
+            Vs_Profile(np.vstack((soil_layers, [0, 1210, 0.01, 2243, 0]))),
+            np.sum(soil_layers[:, 0]),
+        ),
+        (
+            Vs_Profile(soil_layers, add_halfspace=True),
+            np.sum(soil_layers[:, 0]),
+        ),
+        (Vs_Profile(last_row_as_half_space), np.sum(soil_layers[:-1, 0])),
+    ]):
+        sim_dir = tmp_path / str(i)
+        sim_dir.mkdir()
+        sim_result = run_simulation(soil_profile, input_motion, sim_dir)
+        assert np.all(np.isfinite(sim_result.accel_on_surface.accel))
+        assert np.sum(
+            sim_result.rediscretized_profile.vs_profile[:, 0]
+        ) == pytest.approx(total_thickness)
 
 
 @pytest.mark.parametrize('boundary', ['elastic', 'rigid'])
@@ -414,3 +432,22 @@ def test_init__profile_without_half_space(
     soil_profile = Vs_Profile(np.array(vs_profile))
     with pytest.raises(ValueError, match='no half space'):
         Linear_Simulation(soil_profile, input_motion, boundary=boundary)
+
+    # The other simulations raise the error when they are created too, not
+    # only in `run()`
+    curves = Multiple_GGmax_Damping_Curves(
+        data=str(f_dir / 'curve_FKSH14.txt')
+    )
+    with pytest.raises(ValueError, match='no half space'):
+        Equiv_Linear_Simulation(
+            soil_profile, input_motion, curves, boundary=boundary
+        )
+
+    with pytest.raises(ValueError, match='no half space'):
+        Nonlinear_Simulation(
+            soil_profile,
+            input_motion,
+            G_param=HH_Param_Multi_Layer(str(f_dir / 'HH_G_FKSH14.txt')),
+            xi_param=HH_Param_Multi_Layer(str(f_dir / 'HH_X_FKSH14.txt')),
+            boundary=boundary,
+        )

@@ -6,13 +6,33 @@
   - `Linear_Simulation()`, `Equiv_Linear_Simulation()`, and
     `Nonlinear_Simulation()` now raise a `ValueError` when the Vs profile has
     no half space, i.e., when the thickness of its last row is not 0. If all
-    the rows are soil layers, create the profile with
-    `Vs_Profile(..., add_halfspace=True)`. If the last row is meant to be the
-    half space, set its thickness to 0. Before, `run()` failed with unclear
+    the rows are soil layers, add a row for the rock below them, with zero
+    thickness, or use `Vs_Profile(..., add_halfspace=True)`, which gives the
+    half space the properties of the last layer. If the last row is meant to be
+    the half space, set its thickness to 0. Before, `run()` failed with unclear
     errors for such a profile. The only exception was
     `Linear_Simulation.run(every_layer=False)`, which used the last soil layer
     as the half space and ignored its thickness, without a warning. Code that
-    did this needs to change, and its results may change too (#166)
+    did this needs to change, and its results may change too. To get the same
+    results as before, set the thickness of the last row to 0 (#166)
+  - This also applies to the profiles that `SVM.get_randomized_profile()`
+    returns without a half space, which happens when the Vs of the last layer
+    is 1,000 m/s or higher (#48, #166)
+  - `helper_simulations.linear()` and `equiv_linear()` now raise the same
+    error, instead of an unclear one about array dimensions (#166)
+  - `Ground_Motion.amplify()`, `Ground_Motion.deconvolve()`, and the
+    amplification functions, transfer functions, and fundamental frequencies of
+    `Vs_Profile` do not change. They still use the last row of the profile as
+    the half space, whatever its thickness is. Their docstrings now say so
+    (#166)
+  - With G/Gmax curves, `HH_Calibration.fit()` and `hh_param_from_curves()` now
+    raise a `ValueError` when the last row of the Vs profile has a thickness
+    larger than 0 and material number 0, because this row is a soil layer.
+    Before, they returned the parameters of the other layers (#166)
+  - `hh_param_from_curves()` now raises a `ValueError` with a message when
+    `curves` does not have the curves of every soil layer. Before, it raised an
+    `AssertionError` without a message, or left out the last layer if the
+    profile had no half space (#166)
 - Fixed
   - The calibration functions no longer leave out the last soil layer of a Vs
     profile that has several soil layers and no half space. This affects

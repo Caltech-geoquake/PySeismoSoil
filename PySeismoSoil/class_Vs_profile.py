@@ -311,7 +311,8 @@ class Vs_Profile:
             fmax: float = 30.0,
     ) -> tuple[Frequency_Spectrum, Frequency_Spectrum, Frequency_Spectrum]:
         """
-        Get amplification function of the Vs profile.
+        Get amplification function of the Vs profile. The last row of the
+        profile is used as the half space, whatever its thickness is.
 
         Parameters
         ----------
@@ -352,7 +353,8 @@ class Vs_Profile:
             fmax: float = 30.0,
     ) -> tuple[Frequency_Spectrum, Frequency_Spectrum, Frequency_Spectrum]:
         """
-        Get transfer function (complex-valued) of the Vs profile.
+        Get transfer function (complex-valued) of the Vs profile. The last row
+        of the profile is used as the half space, whatever its thickness is.
 
         Parameters
         ----------
@@ -388,7 +390,8 @@ class Vs_Profile:
 
     def get_f0_RO(self) -> float:
         """
-        Return the rock-outcrop fundamental frequency.
+        Return the rock-outcrop fundamental frequency. The last row of the
+        profile is used as the half space, whatever its thickness is.
 
         Returns
         -------
@@ -399,7 +402,8 @@ class Vs_Profile:
 
     def get_f0_BH(self) -> float:
         """
-        Return the borehole fundamental frequency.
+        Return the borehole fundamental frequency. The last row of the profile
+        is used as the half space, whatever its thickness is.
 
         Returns
         -------
