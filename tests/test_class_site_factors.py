@@ -18,7 +18,10 @@ def test_range_check() -> None:
     assert SF._range_check(300, 900, 0.5) == []
     assert SF._range_check(400, 900, 0.5) == []
     assert SF._range_check(450, 750, 0.5) == []
-    assert SF._range_check(450, 751, 0.5) == ['Invalid Vs30-z1 combination']
+    assert SF._range_check(450, 900, 0.5) == []
+    assert SF._range_check(450, 600, 0.5) == []
+    assert SF._range_check(451, 600, 0.5) == []
+    assert SF._range_check(451, 601, 0.5) == ['Invalid Vs30-z1 combination']
     assert SF._range_check(451, 750, 0.5) == ['Invalid Vs30-z1 combination']
     assert SF._range_check(550, 600, 0.5) == []
     assert SF._range_check(551, 600, 0.5) == ['Invalid Vs30-z1 combination']
@@ -38,6 +41,62 @@ def test_range_check() -> None:
     assert SF._range_check(850, 36, 0.5) == []
     assert SF._range_check(851, 36, 0.5) == ['Invalid Vs30-z1 combination']
     assert SF._range_check(850, 37, 0.5) == ['Invalid Vs30-z1 combination']
+
+
+def _has_data(Vs30: int, z1: int) -> bool:
+    dir_amplif = Path(SF(300, 100, 0.5).dir_amplif)
+    return (dir_amplif / f'{Vs30}_{z1:03d}_freq.csv').exists()
+
+
+def test_range_check__reference_points_with_data() -> None:
+    # The range check must accept exactly the reference points that have data
+    for Vs30, z1 in itertools.product(SF.Vs30_array, SF.z1_array):
+        assert (SF._range_check(Vs30, z1, 0.5) == []) == _has_data(Vs30, z1)
+
+
+def test_range_check__between_reference_points() -> None:
+    # A point between reference points is valid if all 4 (Vs30, z1) reference
+    # points around it have data, because all of them are used
+    for Vs30_pair, z1_pair in itertools.product(
+        itertools.pairwise(SF.Vs30_array), itertools.pairwise(SF.z1_array)
+    ):
+        is_valid = all(
+            itertools.starmap(_has_data, itertools.product(Vs30_pair, z1_pair))
+        )
+        for Vs30, z1 in itertools.product(
+            (Vs30_pair[0] + 0.5, Vs30_pair[1] - 0.5),
+            (z1_pair[0] + 0.5, z1_pair[1] - 0.5),
+        ):
+            assert (SF._range_check(Vs30, z1, 0.5) == []) == is_valid
+
+
+@pytest.mark.parametrize(
+    ('Vs30', 'z1'), [(450, 900), (430, 800), (401, 751), (450, 751)]
+)
+def test_deep_basin_with_Vs30_between_400_and_450(
+        Vs30: float, z1: float
+) -> None:
+    # The results must be within the values of the 8 reference points
+    sf = SF(Vs30, z1, 0.25)
+    for data, data_dir, method, result in [
+        ('amplif', sf.dir_amplif, 'nl_hh', sf.get_amplification()),
+        ('phase', sf.dir_phase, 'eq_hh', sf.get_phase_shift()),
+    ]:
+        factors = result.spectrum
+        references = [
+            SF._query(data, *point, method=method, data_dir=data_dir)[1]
+            for point in itertools.product((400, 450), (600, 900), (0.2, 0.3))
+        ]
+        references = np.array(references)[:, : len(factors)]
+        assert np.all(factors >= references.min(axis=0) - 1e-9)
+        assert np.all(factors <= references.max(axis=0) + 1e-9)
+
+
+def test_deep_basin_with_Vs30_450__same_as_data_file() -> None:
+    sf = SF(450, 900, 0.3)
+    factors = sf.get_amplification().spectrum
+    _, expected = SF._query('amplif', 450, 900, 0.3, data_dir=sf.dir_amplif)
+    assert np.allclose(factors, expected[: len(factors)], rtol=1e-9, atol=0.0)
 
 
 def test_search_sorted() -> None:
@@ -255,6 +314,7 @@ def test_site_factors__not_lenient(
         pytest.param((980, 10, 0.3), (950, 10, 0.3), id='Vs30_case_2'),
         pytest.param((275, 5, 0.3), (275, 8, 0.3), id='z1_case_1'),
         pytest.param((275, 980, 0.3), (275, 900, 0.3), id='z1_case_2'),
+        pytest.param((430, 980, 0.3), (430, 900, 0.3), id='z1_case_3'),
         pytest.param((300, 120, 0.008), (300, 120, 0.01), id='PGA_case_1'),
         pytest.param((300, 120, 1.75), (300, 120, 1.5), id='PGA_case_2'),
     ],
