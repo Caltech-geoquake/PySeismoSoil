@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Added
+  - A graphical user interface (`PySeismoSoil.gui`, written with PySide6) that
+    replicates MATLAB SeismoSoil: input file preparation, linear / equivalent
+    linear / nonlinear analyses, post processing, and the tools. Install it
+    with `pip install "PySeismoSoil[gui]"`, and start it with `seismosoil-gui`
+    or `python -m PySeismoSoil.gui`. The linear analysis in the time domain and
+    the EPP, H2, and H4 models are not available yet
+  - `helper_simulations.equiv_linear_freq_dependent()`: frequency-dependent
+    equivalent linear site response (Kausel & Assimaki, 2002)
 - Changed
   - `save_txt()` of `HH_Param_Multi_Layer` and `MKZ_Param_Multi_Layer` now
     writes 6 significant digits by default (was 5), the same as the files that
