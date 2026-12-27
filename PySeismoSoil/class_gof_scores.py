@@ -137,9 +137,9 @@ class GOF_Scores:
         Calculate the goodness-of-fit scores with the given measurement and
         simulation time series.
 
-        Each call discards the scores of the earlier calls. To get several
-        groups of scores from ``get_scores()`` or ``print()``, calculate them
-        in the same call.
+        Each call discards the scores of the earlier calls, even if it raises
+        an error. To get several groups of scores from ``get_scores()`` or
+        ``print()``, calculate them in the same call.
 
         Parameters
         ----------

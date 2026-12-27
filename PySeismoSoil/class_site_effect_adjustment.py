@@ -29,7 +29,7 @@ class Site_Effect_Adjustment:
         using an empirical correlation (see ``calc_z1_from_Vs30()`` function in
         ``helper_site_response.py``). If the estimate is below 8 m, which is
         the smallest z1 for which there are site factors (this happens when
-        Vs30 is above about 945.9 m/s), 8 m is used instead.
+        Vs30 is above about 945.8 m/s), 8 m is used instead.
     ampl_method : Literal['nl_hh', 'eq_hh'], default='nl_hh'
         Which site response simulation method was used to calculate the
         amplification factors. 'nl_hh' uses the results from nonlinear site
@@ -49,7 +49,8 @@ class Site_Effect_Adjustment:
         Vs30 of the site (Unit: m/s).
     z1 : float
         z1 (basin depth) of the site (Unit: m). It is the input parameter
-        ``z1_in_m``, or the estimated value if ``z1_in_m`` is ``None``.
+        ``z1_in_m``, or the estimated value (at least 8 m) if ``z1_in_m`` is
+        ``None``.
     PGA_in_g : float
         Peak ground acceleration of the input motion (Unit: g).
     site_factor : Site_Factors
@@ -98,7 +99,7 @@ class Site_Effect_Adjustment:
             # The estimate is slightly below the smallest valid z1 when Vs30 is
             # close to its upper limit (e.g., 7.9 m for 950 m/s)
             z1_in_m = max(
-                sr.calc_z1_from_Vs30(Vs30_in_meter_per_sec), MIN_Z1_M
+                sr.calc_z1_from_Vs30(Vs30_in_meter_per_sec), float(MIN_Z1_M)
             )
 
         PGA_in_g = input_motion.pga_in_g

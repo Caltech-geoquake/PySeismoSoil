@@ -9,10 +9,18 @@
     values, which could be for another frequency band, and the printed average
     included them. Code that calculates the groups of scores in separate calls,
     and then uses `get_scores()` or `print()`, needs to calculate them in one
-    call instead (#169)
+    call instead. `scores` is now a new array after each call, so an array from
+    an earlier `get_scores()` call no longer changes (#169)
+  - The attributes `Vs30`, `z1`, and `PGA` of `Site_Factors` are now always
+    `float`, also for integer inputs (e.g., 300.0 instead of 300). Code that
+    puts them into file names, for example, may need to change (#170)
+  - With `lenient=True` and without `z1_in_m`, `Site_Effect_Adjustment.z1` (and
+    the title of the figure of `run()`) is now 8 m when the z1 estimated from
+    Vs30 is below 8 m, instead of the estimate. The output motion does not
+    change, because 8 m was already used for it (#168)
 - Fixed
   - `Site_Effect_Adjustment()` without `z1_in_m` no longer raises a
-    `ValueError` about z1 for valid Vs30 values above about 945.9 m/s (up to
+    `ValueError` about z1 for valid Vs30 values above about 945.8 m/s (up to
     950 m/s). The z1 that it estimates from Vs30 is slightly below 8 m for
     them, which is the smallest z1 that has site factors, so it now uses 8 m. A
     `z1_in_m` below 8 m that the user gives still raises the error (#168)
@@ -21,7 +29,8 @@
     than 0.01, it now raises the same error as for other PGA values that are
     too small, or uses 0.01 g with `lenient=True`. Before,
     `get_amplification()` and `get_phase_shift()` failed with "One of the
-    requested xi is out of bounds in dimension 2" in both cases (#170)
+    requested xi is out of bounds in dimension 2" in both cases. The errors
+    about values out of range now also show the value (#170)
 
 ## [0.8.0] - 2026-12-27
 

@@ -17,13 +17,18 @@ def test_init() -> None:
     Site_Effect_Adjustment(gm, vs30, z1)
 
 
-@pytest.mark.parametrize('Vs30', [946, 950])
-def test_init__estimated_z1_below_the_smallest_valid_z1(Vs30: float) -> None:
+@pytest.mark.parametrize('lenient', [False, True])
+@pytest.mark.parametrize('Vs30', [945.85, 946, 950])
+def test_init__estimated_z1_below_the_smallest_valid_z1(
+        Vs30: float, *, lenient: bool
+) -> None:
     assert sr.calc_z1_from_Vs30(Vs30) < 8  # smallest z1 with site factors
 
     gm_in = Ground_Motion(str(f_dir / 'sample_accel.txt'), unit='gal')
-    sea = Site_Effect_Adjustment(gm_in, Vs30)  # used to raise `ValueError`
+    # This used to raise a `ValueError` (without `lenient`)
+    sea = Site_Effect_Adjustment(gm_in, Vs30, lenient=lenient)
     assert sea.z1 == 8
+    assert isinstance(sea.z1, float)
 
     motion_out = sea.run()[0]
     motion_out_z1_given = Site_Effect_Adjustment(gm_in, Vs30, 8).run()[0]

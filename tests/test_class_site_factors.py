@@ -364,7 +364,10 @@ def test_site_factors__single_precision_PGA_slightly_below_the_bound() -> None:
     PGA = np.float32(0.01)
     assert float(PGA) < 0.01
 
-    with pytest.raises(ValueError, match='PGA should be between'):
+    # `print(PGA)` shows 0.01, so the message needs to show the actual value
+    with pytest.raises(
+        ValueError, match=r'PGA should be between .*, not 0\.00999999977'
+    ):
         SF(300, 100, PGA)
 
     sf = SF(300, 100, PGA, lenient=True)
@@ -380,6 +383,23 @@ def test_site_factors__single_precision_PGA_slightly_below_the_bound() -> None:
 def test_site_factors__numeric_data_types(data_type: type) -> None:
     sf = SF(data_type(300), data_type(100), data_type(1))
     assert (sf.Vs30, sf.z1, sf.PGA) == (300, 100, 1)
+    assert all(type(value) is float for value in (sf.Vs30, sf.z1, sf.PGA))
+
+
+@pytest.mark.parametrize(
+    ('out_of_bound_values', 'values_at_the_bound'),
+    [
+        pytest.param((170, 5, 0), (175, 8, 0.01), id='smallest_values'),
+        pytest.param((170, 1000, 2), (175, 900, 1.5), id='largest_z1_and_PGA'),
+        pytest.param((1000, 10, 1), (950, 10, 1), id='largest_Vs30'),
+    ],
+)
+def test_site_factors__attributes_with_lenient(
+        out_of_bound_values: tuple[float, float, float],
+        values_at_the_bound: tuple[float, float, float],
+) -> None:
+    sf = SF(*out_of_bound_values, lenient=True)
+    assert (sf.Vs30, sf.z1, sf.PGA) == values_at_the_bound
     assert all(type(value) is float for value in (sf.Vs30, sf.z1, sf.PGA))
 
 
