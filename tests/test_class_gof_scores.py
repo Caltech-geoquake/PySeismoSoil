@@ -54,7 +54,48 @@ def test_str__after_calc_scores(meas: np.ndarray) -> None:
     assert text.count('(S') == 10  # every score is listed
     assert 'Fourier Spectra (S9)' in text
     assert 'Cross Correlation (S10)' in text
-    assert text.endswith(f'Average Score: {np.mean(scores):.3f}\n')
+    assert f'Average Score: {np.mean(scores[:9]):.3f}\n' in text
+
+
+@pytest.mark.parametrize(
+    ('options', 'expected_ending'),
+    [
+        pytest.param({}, 'Average Score: -3.002\n', id='S1_to_S9'),
+        pytest.param(
+            ALL_SCORES,
+            'Average Score: -3.002\n'
+            '        Cross Correlation (S10):  10.000 (not in average)\n',
+            id='S1_to_S10',
+        ),
+        pytest.param(
+            {
+                'score_arias': False,
+                'score_rms': False,
+                'score_spectra': False,
+                'score_cross_correlation': True,
+            },
+            'Average Score: nan\n'
+            '        Cross Correlation (S10):  10.000 (not in average)\n',
+            id='only_S10',
+        ),
+    ],
+)
+@pytest.mark.filterwarnings('error')  # e.g., for the mean of an empty array
+def test_average_score__without_cross_correlation(
+        meas: np.ndarray,
+        capsys: pytest.CaptureFixture[str],
+        options: dict[str, bool],
+        expected_ending: str,
+) -> None:
+    # The opposite sign must not improve the average (a negative number) by
+    # adding 10 to it
+    simu = np.column_stack((meas[:, 0], -0.7 * meas[:, 1]))
+    gof_scores = GOF_Scores(meas, simu)
+    gof_scores.calc_scores(**options, verbose=True)
+    printed = capsys.readouterr().out
+
+    assert printed.endswith(expected_ending)
+    assert str(gof_scores) == '\n' + printed
 
 
 def test_calc_scores__identical_signals(meas: np.ndarray) -> None:
