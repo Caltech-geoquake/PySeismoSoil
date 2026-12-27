@@ -1,6 +1,6 @@
 # Change Log
 
-## [Unreleased]
+## [0.9.0] - 2026-12-27
 
 - Changed
   - `GOF_Scores.calc_scores()` now discards the scores of its earlier calls, so
@@ -70,6 +70,8 @@
     for the other layers do not change. `HH_Calibration` can now also calibrate
     such a profile with `Tmax_profile`, which always raised a `ValueError`
     before (#166)
+- Full diff
+  - https://github.com/Caltech-geoquake/PySeismoSoil/compare/v0.8.0...v0.9.0
 
 ## [0.8.0] - 2026-12-27
 
