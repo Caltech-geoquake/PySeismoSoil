@@ -66,11 +66,12 @@ class SVM:
     Vs_cap : bool | float, default=True
         Whether to "cap" the Vs profile or not. If True, then the Vs profile is
         capped at 1000.0 m/s; if specified as another real number, Vs profile
-        is capped at that value. If the resultant Vs profile does not reach
-        ``Vs_cap`` at ``z1``, it will be "glued" to ``Vs_cap``, resulting in a
-        velocity impedance at ``z1``. If the Vs profile exceeds ``Vs_cap`` at a
-        depth shallower than ``z1``, then the smooth Vs profile is truncated at
-        a depth where ``Vs = eta * Vs_cap``, then filled down to ``z1`` with
+        is capped at that value. A numeric cap must be finite and greater than
+        the surface Vs. If the resultant Vs profile does not reach ``Vs_cap``
+        at ``z1``, it will be "glued" to ``Vs_cap``, resulting in a velocity
+        impedance at ``z1``. If the Vs profile exceeds ``Vs_cap`` at a depth
+        shallower than ``z1``, then the smooth Vs profile is truncated at a
+        depth where ``Vs = eta * Vs_cap``, then filled down to ``z1`` with
         linearly increasing Vs values.
     eta : float, default=0.90
         If Vs will reach ``Vs_cap`` (usually 1000 m/s) before the depth of
@@ -97,7 +98,7 @@ class SVM:
         The basin depth, in meters.
     base_profile : Vs_Profile
         The base Vs profile associated with the given ``Vs30`` and ``z1``.
-    bedrock_Vs : float
+    bedrock_Vs : float | None
         Bedrock Vs, either user-specified (via ``Vs_cap``), or automatically
         chosen as 1,000 m/s, or ``None`` (if ``Vs_cap`` is False).
     has_bedrock_Vs : bool
@@ -112,7 +113,7 @@ class SVM:
     Vs30: float
     z1: float
     base_profile: Vs_Profile
-    bedrock_Vs: float
+    bedrock_Vs: float | None
     has_bedrock_Vs: bool
 
     def __init__(  # noqa: C901, PLR0915
@@ -184,8 +185,10 @@ class SVM:
         if z1 <= TOP_HOMOGENEOUS_LAYER_THICKNESS_M:
             Vs0_ = p1 * target_Vs30**2.0 + p2 * target_Vs30 + p3
 
-            # just one layer
-            vs_profile = np.array([[z1, Vs0_], [0.0, 1000.0]])
+            Vs_cap = self._bedrock_velocity(Vs0_, Vs_cap=Vs_cap)
+            # Retain the original half space for shallow uncapped sites.
+            half_space = Vs_cap if Vs_cap is not None else BEDROCK_VS_M_S
+            vs_profile = np.array([[z1, Vs0_], [0.0, half_space]])
         else:  # this is most of the cases...
             Vs30 = target_Vs30
             iteration_flag = True
@@ -259,12 +262,8 @@ class SVM:
             temp_Vs_profile = np.vstack((array1, array2))
 
             # ---------   Prepare output variables  ---------------
-            # if we need to "cap" the Vs profile somehow
-            if Vs_cap is not False:
-                # if Vs_cap value not specified (i.e., user inputs "True")
-                if Vs_cap is True:
-                    Vs_cap = 1000.0  # use 1000.0 m/s as Vs_cap
-
+            Vs_cap = self._bedrock_velocity(Vs0_, Vs_cap=Vs_cap)
+            if Vs_cap is not None:
                 # if Vs_analyt eventually exceeds Vs_cap
                 if np.where(Vs_analyt > Vs_cap)[0].size > 0:
                     # find the index from which Vs_analyt exceeds Vs_cap
@@ -314,12 +313,23 @@ class SVM:
         self.z1 = z1
         self._base_profile = vs_profile  # for use within class methods
         self.base_profile = Vs_Profile(vs_profile)  # for external users
-        if Vs_cap is not False:
-            self.bedrock_Vs = Vs_cap  # Vs_cap is already a number, not `True`
-            self.has_bedrock_Vs = True
-        else:
-            self.has_bedrock_Vs = False
-            self.bedrock_Vs = None
+        self.bedrock_Vs = Vs_cap
+        self.has_bedrock_Vs = Vs_cap is not None
+
+    @staticmethod
+    def _bedrock_velocity(Vs0: float, *, Vs_cap: bool | float) -> float | None:
+        """Resolve the velocity cap for both shallow and deep profiles."""
+        if isinstance(Vs_cap, (bool, np.bool_)):
+            return float(BEDROCK_VS_M_S) if Vs_cap else None
+
+        cap = float(Vs_cap)
+        if not np.isfinite(cap) or cap <= Vs0:
+            raise ValueError(
+                f'`Vs_cap` ({cap} m/s) must be finite and greater than '
+                f'the surface Vs ({Vs0:.2f} m/s).'
+            )
+
+        return cap
 
     def __repr__(self) -> str:
         """Return basic information of the SVM."""
@@ -390,13 +400,13 @@ class SVM:
         Parameters
         ----------
         fixed_thk : float | None, default=None
-            The layer thickness for each layer.
+            Positive layer thickness in m. The last layer ends at ``z1``.
         Vs_increment : float | None, default=None
-            The Vs increment between adjacent layers.
+            Positive Vs increment between adjacent layers in m/s.
         at_midpoint : bool, default=True
-            Whether to return Vs values queried at the top of each layer depth.
-            It is strongly recommended that you use ``True``. Using ``False``
-            will produce biased Vs profiles.
+            If True, sample layer midpoints. Otherwise sample layer tops. It is
+            strongly recommended that you use ``True``. Using ``False`` will
+            produce biased Vs profiles.
         show_fig : bool, default=False
             Whether to show the figure of smooth and discretized profiles.
 
@@ -421,29 +431,37 @@ class SVM:
             )
             raise ValueError(msg)
 
+        # The last row is a zero-thickness half space, not a soil layer.
+        soil = self._base_profile[:-1]
         if fixed_thk is not None:
-            discr_prof = self.base_profile.query_Vs_given_thk(
-                fixed_thk,
-                as_profile=True,
-                at_midpoint=at_midpoint,
-            )
-        else:  # Vs_increment is not None
+            if not np.isfinite(fixed_thk) or fixed_thk <= 0:
+                raise ValueError('`fixed_thk` must be finite and positive.')
+
+            tops = np.arange(0.0, self.z1, fixed_thk)
+            # Floating-point arange can include the endpoint.
+            if np.isclose(tops[-1], self.z1, rtol=1e-12, atol=0):
+                tops = tops[:-1]
+
+            thk_array = np.diff(np.append(tops, self.z1))
+        else:
+            if not np.isfinite(Vs_increment) or Vs_increment <= 0:
+                raise ValueError('`Vs_increment` must be finite and positive.')
+
             max_Vs = np.max(self._base_profile[:, 1])
             if Vs_increment >= max_Vs:
                 raise ValueError(
-                    f'`Vs_increment` needs to < {max_Vs:.2g} m/s (the'
+                    f'`Vs_increment` must be < {max_Vs:.1f} m/s (the'
                     ' max Vs of the smooth profile)',
                 )
 
-            n_layers = self._base_profile.shape[0]
             discr_Vs_previous_layer = self._base_profile[0, 1]
             layer_bottom_depth_array = [0]
             thk_tmp = 0
             current_depth = 0
-            for j in range(n_layers):
-                thk = self._base_profile[j, 0]
+            # Only interior boundaries are needed. Close the last soil
+            # layer at z1 even when no increment threshold was reached.
+            for thk, base_Vs_j_th_layer in soil[:-1]:
                 current_depth += thk
-                base_Vs_j_th_layer = self._base_profile[j, 1]
                 if base_Vs_j_th_layer < discr_Vs_previous_layer + Vs_increment:
                     thk_tmp += thk
                 else:
@@ -462,21 +480,18 @@ class SVM:
                     thk_tmp = 0
                     layer_bottom_depth_array.append(current_depth)
 
-            thk_array = sr.dep2thk(
-                np.array(layer_bottom_depth_array),
-                include_halfspace=False,
-            )
-            discr_prof = self.base_profile.query_Vs_given_thk(
-                thk_array,
-                as_profile=True,
-                at_midpoint=at_midpoint,
-            )
+            layer_bottom_depth_array.append(self.z1)
+            thk_array = np.diff(layer_bottom_depth_array)
 
-        discr_prof = discr_prof.truncate(depth=self.z1, Vs=self.bedrock_Vs)
-        prof_ = discr_prof.vs_profile
+        # Sample the finite layers before appending the original half space.
+        velocities, _ = sr.query_Vs_given_thk(
+            soil, thk_array, at_midpoint=at_midpoint
+        )
+        layers = np.column_stack((thk_array, velocities))
+        discr_prof = Vs_Profile(np.vstack((layers, self._base_profile[-1])))
 
         if show_fig:
-            self._plot_additional_profile(prof_, 'Discretized')
+            self._plot_additional_profile(discr_prof.vs_profile, 'Discretized')
 
         return discr_prof
 
