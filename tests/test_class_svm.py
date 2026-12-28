@@ -28,8 +28,99 @@ def test_Vs_cap(*, Vs_cap: bool | float, bedrock_Vs: float) -> None:
     assert svm.base_profile.vs_profile[-1, 1] == bedrock_Vs
 
 
-def test_Vs_cap_is_False() -> None:
-    pass  # this case is hard to test; skipped for now
+@pytest.mark.parametrize('kwargs', [{'fixed_thk': 10}, {'Vs_increment': 100}])
+def test_Vs_cap_is_False(kwargs: dict[str, float]) -> None:
+    svm = SVM(256, z1=100, Vs_cap=False)
+    assert svm.bedrock_Vs is None
+    assert not svm.has_bedrock_Vs
+    base_Vs = svm.base_profile.vs_profile[-1, 1]
+    assert base_Vs != 1000
+    profile = svm.get_discretized_profile(**kwargs)
+    np.testing.assert_allclose(profile.vs_profile[-1, :2], [0, base_Vs])
+    assert profile.z_max == pytest.approx(svm.z1)
+
+
+@pytest.mark.parametrize('z1', [2.0, 2.5])
+@pytest.mark.parametrize(
+    ('cap', 'expected'),
+    [pytest.param(True, 1000.0), pytest.param(1500.0, 1500.0)],
+)
+def test_shallow_bedrock(
+        z1: float, *, cap: bool | float, expected: float
+) -> None:
+    svm = SVM(256, z1=z1, Vs_cap=cap)
+    assert isinstance(svm.bedrock_Vs, float)
+    assert svm.bedrock_Vs == expected
+    np.testing.assert_allclose(
+        svm.base_profile.vs_profile[-1, :2], [0, expected]
+    )
+    profile = svm.get_discretized_profile(fixed_thk=5)
+    np.testing.assert_allclose(profile.vs_profile[:, 0], [z1, 0])
+    assert profile.vs_profile[-1, 1] == expected
+
+
+def test_shallow_uncapped_profile() -> None:
+    svm = SVM(256, z1=2.1, Vs_cap=False)
+    assert svm.bedrock_Vs is None
+    profile = svm.get_discretized_profile(fixed_thk=0.3)
+    np.testing.assert_allclose(profile.vs_profile[:-1, 0], np.full(7, 0.3))
+    np.testing.assert_allclose(profile.vs_profile[-1, :2], [0, 1000])
+
+
+@pytest.mark.parametrize('cap', [True, False])
+def test_numpy_boolean_cap(*, cap: bool) -> None:
+    expected = SVM(256, z1=100, Vs_cap=cap)
+    actual = SVM(256, z1=100, Vs_cap=np.bool_(cap))
+    assert actual.bedrock_Vs == expected.bedrock_Vs
+    np.testing.assert_array_equal(
+        actual.base_profile.vs_profile, expected.base_profile.vs_profile
+    )
+
+
+@pytest.mark.parametrize('cap', [0, -10, 150, np.nan, np.inf])
+def test_invalid_bedrock_cap(cap: float) -> None:
+    with pytest.raises(ValueError, match='Vs_cap'):
+        SVM(256, z1=100, Vs_cap=cap)
+
+
+@pytest.mark.parametrize('thk', [10, 30, 40, 70, 200])
+@pytest.mark.parametrize('at_midpoint', [True, False])
+def test_fixed_thickness_bottom(thk: float, *, at_midpoint: bool) -> None:
+    svm = SVM(256, z1=100)
+    profile = svm.get_discretized_profile(
+        fixed_thk=thk, at_midpoint=at_midpoint
+    )
+    layers = profile.vs_profile[:-1]
+    assert profile.get_z1() == pytest.approx(svm.z1)
+    assert np.all(layers[:, 1] < svm.bedrock_Vs)
+    assert np.all(layers[:, 0] > 0)
+    assert layers[-1, 0] == pytest.approx(svm.z1 % thk or thk)
+    last_depth = svm.z1 - layers[-1, 0] * (0.5 if at_midpoint else 1)
+    assert layers[-1, 1] == pytest.approx(
+        svm.base_profile.query_Vs_at_depth(last_depth)
+    )
+
+
+@pytest.mark.parametrize(
+    ('vs30', 'depth', 'increment'),
+    [(350, 200, 1), (256, 100, 0.5), (256, 100, 813), (256, 100, 999)],
+)
+def test_increment_boundaries(
+        vs30: float, depth: float, increment: float
+) -> None:
+    svm = SVM(vs30, z1=depth)
+    profile = svm.get_discretized_profile(Vs_increment=increment)
+    assert profile.z_max == pytest.approx(depth)
+    assert np.all(profile.vs_profile[:-1, 0] > 0)
+    assert np.all(profile.vs_profile[:-1, 1] < svm.bedrock_Vs)
+    np.testing.assert_allclose(profile.vs_profile[-1, :2], [0, svm.bedrock_Vs])
+
+
+@pytest.mark.parametrize('name', ['Vs_increment', 'fixed_thk'])
+@pytest.mark.parametrize('value', [0.0, -1.0, np.nan, np.inf])
+def test_invalid_step(name: str, value: float) -> None:
+    with pytest.raises(ValueError, match=name):
+        SVM(256, z1=100).get_discretized_profile(**{name: value})
 
 
 def test_base_profile() -> None:
